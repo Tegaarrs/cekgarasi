@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from ..db import get_db
 from .. import models, schemas, ml_service, auth
+from .media_router import normalize_car_media_fields, store_media_asset
 
 router = APIRouter(prefix="/api/admin", tags=["Admin Dealer"])
 
@@ -432,12 +433,12 @@ def create_car(
         total_fitur
     )
 
-    gallery_val = car_in.foto_gallery
-    if isinstance(gallery_val, str):
-        try:
-            gallery_val = json.loads(gallery_val)
-        except Exception:
-            gallery_val = [gallery_val]
+    clean_foto_url, gallery_val = normalize_car_media_fields(
+        db,
+        car_in.foto_url,
+        car_in.foto_gallery,
+        car_hint="car_new",
+    )
 
     new_car = models.Car(
         nama_mobil=car_in.nama_mobil,
@@ -452,7 +453,7 @@ def create_car(
         total_fitur=total_fitur,
         klaster=klaster,
         status=car_in.status,
-        foto_url=car_in.foto_url,
+        foto_url=clean_foto_url,
         foto_gallery=gallery_val,
         dibuat_oleh=admin.id
     )
@@ -527,16 +528,17 @@ def update_car(
         car.jenis_plat = car_in.jenis_plat
     if car_in.status is not None:
         car.status = car_in.status
-    if car_in.foto_url is not None:
-        car.foto_url = car_in.foto_url
-    if car_in.foto_gallery is not None:
-        gallery_val = car_in.foto_gallery
-        if isinstance(gallery_val, str):
-            try:
-                gallery_val = json.loads(gallery_val)
-            except Exception:
-                gallery_val = [gallery_val]
-        car.foto_gallery = gallery_val
+    if car_in.foto_url is not None or car_in.foto_gallery is not None:
+        clean_foto_url, gallery_val = normalize_car_media_fields(
+            db,
+            car_in.foto_url if car_in.foto_url is not None else car.foto_url,
+            car_in.foto_gallery if car_in.foto_gallery is not None else car.foto_gallery,
+            car_hint=f"car_{car.id}",
+        )
+        if car_in.foto_url is not None:
+            car.foto_url = clean_foto_url
+        if car_in.foto_gallery is not None:
+            car.foto_gallery = gallery_val
 
     if car_in.feature_ids is not None:
         db.query(models.CarFeature).filter(models.CarFeature.car_id == car.id).delete()
@@ -640,12 +642,13 @@ def get_frontend_upload_dirs():
 @router.post("/upload-foto")
 async def upload_car_photo(
     file: UploadFile = File(...),
-    admin: models.User = Depends(auth.get_current_admin)
+    admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db)
 ):
     valid_exts = [".jpg", ".jpeg", ".png", ".webp", ".jfif"]
     ext = os.path.splitext(file.filename)[1].lower() if file.filename else ""
+    content_type = getattr(file, "content_type", "") or ""
     if not ext:
-        content_type = getattr(file, "content_type", "") or ""
         if "png" in content_type:
             ext = ".png"
         elif "webp" in content_type:
@@ -655,28 +658,44 @@ async def upload_car_photo(
     if ext not in valid_exts:
         ext = ".jpg"
 
-    upload_dirs = get_frontend_upload_dirs()
     unique_filename = f"car_{int(datetime.utcnow().timestamp())}_{uuid.uuid4().hex[:8]}{ext}"
     contents = await file.read()
+    if not contents or len(contents) < 32:
+        raise HTTPException(status_code=400, detail="File gambar kosong atau tidak valid.")
 
-    for d in upload_dirs:
-        target_path = os.path.join(d, unique_filename)
-        with open(target_path, "wb") as f:
-            f.write(contents)
+    asset = store_media_asset(
+        db,
+        filename=unique_filename,
+        raw_bytes=contents,
+        content_type=content_type or None,
+        optimize=True,
+        commit=True,
+    )
 
-    file_url = f"/images/uploads/{unique_filename}"
+    try:
+        for d in get_frontend_upload_dirs():
+            target_path = os.path.join(d, asset.filename)
+            with open(target_path, "wb") as f:
+                f.write(asset.data)
+    except Exception:
+        pass
+
+    file_url = f"/api/media/{asset.filename}"
     return {
         "status": "success",
         "url": file_url,
-        "filename": unique_filename,
-        "size": len(contents)
+        "filename": asset.filename,
+        "size": asset.size_bytes,
+        "content_type": asset.content_type,
+        "storage": "database",
     }
 
 
 @router.post("/upload-url")
 async def upload_car_photo_from_url(
     req: UploadUrlRequest,
-    admin: models.User = Depends(auth.get_current_admin)
+    admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db)
 ):
     import urllib.request
     import base64
@@ -685,13 +704,17 @@ async def upload_car_photo_from_url(
     if not url:
         raise HTTPException(status_code=400, detail="URL tidak boleh kosong.")
 
-    upload_dirs = get_frontend_upload_dirs()
-    unique_filename = f"car_web_{int(datetime.utcnow().timestamp())}_{uuid.uuid4().hex[:8]}.jpg"
+    detected_ct = "image/jpeg"
+    ext = ".jpg"
 
     if url.startswith("data:image/"):
         try:
             header, encoded = url.split(",", 1)
             image_bytes = base64.b64decode(encoded)
+            if "png" in header.lower():
+                detected_ct, ext = "image/png", ".png"
+            elif "webp" in header.lower():
+                detected_ct, ext = "image/webp", ".webp"
         except Exception:
             raise HTTPException(status_code=400, detail="Format data URL tidak valid.")
     else:
@@ -706,23 +729,43 @@ async def upload_car_photo_from_url(
         try:
             with urllib.request.urlopen(fetch_req, timeout=12) as response:
                 image_bytes = response.read()
+                resp_ct = (response.headers.get("Content-Type") or "").lower()
+                if "png" in resp_ct:
+                    detected_ct, ext = "image/png", ".png"
+                elif "webp" in resp_ct:
+                    detected_ct, ext = "image/webp", ".webp"
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Gagal mengunduh gambar: {str(e)}")
 
     if not image_bytes or len(image_bytes) < 100:
         raise HTTPException(status_code=400, detail="Data gambar kosong atau tidak valid.")
 
-    for d in upload_dirs:
-        target_path = os.path.join(d, unique_filename)
-        with open(target_path, "wb") as f:
-            f.write(image_bytes)
+    unique_filename = f"car_web_{int(datetime.utcnow().timestamp())}_{uuid.uuid4().hex[:8]}{ext}"
+    asset = store_media_asset(
+        db,
+        filename=unique_filename,
+        raw_bytes=image_bytes,
+        content_type=detected_ct,
+        optimize=True,
+        commit=True,
+    )
 
-    file_url = f"/images/uploads/{unique_filename}"
+    try:
+        for d in get_frontend_upload_dirs():
+            target_path = os.path.join(d, asset.filename)
+            with open(target_path, "wb") as f:
+                f.write(asset.data)
+    except Exception:
+        pass
+
+    file_url = f"/api/media/{asset.filename}"
     return {
         "status": "success",
         "url": file_url,
-        "filename": unique_filename,
-        "size": len(image_bytes)
+        "filename": asset.filename,
+        "size": asset.size_bytes,
+        "content_type": asset.content_type,
+        "storage": "database",
     }
 
 

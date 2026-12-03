@@ -1,13 +1,19 @@
+import logging
 import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from sqlalchemy import text
 
-from .db import ensure_auth_users_synced
-from .routers import auth_router, buyer_router, admin_router, database_router, bi_router
+from .db import SessionLocal, get_safe_db_summary, init_database
+from .routers import auth_router, buyer_router, admin_router, database_router, bi_router, media_router
 
-ensure_auth_users_synced()
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+
+# Initialize DB (wait/fail-fast -> create tables -> add columns -> 1-time MySQL bootstrap -> sync auth users)
+init_database()
 
 app = FastAPI(
     title="CekGarasi API",
@@ -26,7 +32,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include all routers
+# Include all routers (media_router MUST be registered before /images StaticFiles mount)
+app.include_router(media_router.router)
 app.include_router(auth_router.router)
 app.include_router(buyer_router.router)
 app.include_router(admin_router.router)
@@ -36,10 +43,31 @@ app.include_router(bi_router.router)
 
 @app.api_route("/api/health", methods=["GET", "HEAD"], tags=["Sistem"])
 def health_check():
+    db_info = get_safe_db_summary()
+    cars_count = None
+    media_count = None
+    db_connected = False
+
+    db = SessionLocal()
+    try:
+        cars_count = int(db.execute(text("SELECT COUNT(*) FROM cars")).scalar() or 0)
+        media_count = int(db.execute(text("SELECT COUNT(*) FROM media_assets")).scalar() or 0)
+        db_connected = True
+    except Exception:
+        db_connected = False
+    finally:
+        db.close()
+
     return {
-        "status": "healthy",
+        "status": "healthy" if db_connected else "degraded",
         "service": "CekGarasi Backend API",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "database_connected": db_connected,
+        "database_dialect": db_info["dialect"],
+        "database_persistent": db_info["is_persistent"],
+        "database_name": db_info["database_name"],
+        "cars_count": cars_count,
+        "media_assets_count": media_count,
     }
 
 
@@ -97,5 +125,3 @@ if os.path.isdir(STATIC_ROOT):
             return FileResponse(index_file, headers=NO_CACHE_HEADERS)
 
         return {"message": "CekGarasi API berjalan. Buka /docs untuk dokumentasi API."}
-
-

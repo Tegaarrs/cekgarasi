@@ -47,6 +47,18 @@ interface SqlResultResponse {
   elapsed_ms?: number;
 }
 
+interface DatabaseInfoResponse {
+  status: string;
+  dialect: string;
+  database_name: string;
+  host?: string;
+  total_tables: number;
+  total_records: number;
+  is_production: boolean;
+  is_persistent?: boolean;
+  engine_url?: string;
+}
+
 interface QueryPreset {
   id: string;
   label: string;
@@ -54,64 +66,74 @@ interface QueryPreset {
   sql: string;
 }
 
-const SQL_PRESETS: QueryPreset[] = [
-  {
-    id: 'cars',
-    label: 'Data Mobil',
-    description: 'Semua unit mobil bekas di katalog',
-    sql: 'SELECT id, nama_mobil, tahun, jarak_tempuh_ribu_km, transmisi, harga_rp, lokasi, klaster, status FROM cars ORDER BY id DESC LIMIT 50;',
-  },
-  {
-    id: 'cars_join',
-    label: 'Mobil + Merek & Segmen',
-    description: 'Gabungan mobil, merek, model, dan nama segmen',
-    sql: 'SELECT c.id, b.nama AS merek, m.nama AS model, c.nama_mobil, c.tahun, c.harga_rp, s.nama_pendek AS segmen, c.lokasi FROM cars c JOIN car_models m ON c.model_id = m.id JOIN brands b ON m.brand_id = b.id JOIN segments s ON c.klaster = s.id ORDER BY c.id DESC LIMIT 50;',
-  },
-  {
-    id: 'users',
-    label: 'Data Pengguna',
-    description: 'Daftar admin dan pembeli terdaftar',
-    sql: 'SELECT id, nama, email, role, kota_domisili, alamat_lengkap, is_active, created_at FROM users ORDER BY id DESC;',
-  },
-  {
-    id: 'test_drives',
-    label: 'Jadwal Test Drive',
-    description: 'Booking test drive lengkap dengan nama pembeli dan mobil',
-    sql: 'SELECT td.id, td.kode, u.nama AS pembeli, u.email, c.nama_mobil, td.tanggal, td.jam, td.cabang, td.status FROM test_drives td JOIN users u ON td.user_id = u.id JOIN cars c ON td.car_id = c.id ORDER BY td.tanggal DESC, td.jam DESC;',
-  },
-  {
-    id: 'favorites',
-    label: 'Mobil Favorit',
-    description: 'Daftar mobil yang disimpan pembeli',
-    sql: 'SELECT f.created_at, u.nama AS pembeli, c.nama_mobil, c.tahun, c.harga_rp, f.catatan FROM favorites f JOIN users u ON f.user_id = u.id JOIN cars c ON f.car_id = c.id ORDER BY f.created_at DESC;',
-  },
-  {
-    id: 'brands_models',
-    label: 'Merek & Model',
-    description: 'Rekap jumlah unit per merek dan model',
-    sql: 'SELECT b.nama AS merek, m.nama AS model, m.tipe_bodi, COUNT(c.id) AS jumlah_unit FROM car_models m JOIN brands b ON m.brand_id = b.id LEFT JOIN cars c ON c.model_id = m.id GROUP BY m.id, b.nama, m.nama, m.tipe_bodi ORDER BY jumlah_unit DESC;',
-  },
-  {
-    id: 'segments',
-    label: 'Segmen Pasar',
-    description: 'Jumlah mobil dan rata-rata harga tiap klaster',
-    sql: 'SELECT s.id AS klaster, s.nama_pendek, s.nama_lengkap, COUNT(c.id) AS total_mobil, ROUND(AVG(c.harga_rp)) AS rata_harga_rp FROM segments s LEFT JOIN cars c ON c.klaster = s.id GROUP BY s.id, s.nama_pendek, s.nama_lengkap ORDER BY s.id;',
-  },
-  {
-    id: 'ml_eval',
-    label: 'Evaluasi K-Means',
-    description: 'Nilai Inertia dan Silhouette setiap k',
-    sql: 'SELECT k, ROUND(inertia, 2) AS inertia, ROUND(silhouette, 4) AS silhouette, is_production, sumber FROM ml_evaluasi_k ORDER BY k;',
-  },
-  {
-    id: 'all_tables',
-    label: 'Daftar Semua Tabel',
-    description: 'Lihat seluruh nama tabel di database',
-    sql: "SELECT name AS nama_tabel FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name;",
-  },
-];
+function buildSqlPresets(dialect?: string): QueryPreset[] {
+  const isMysql = (dialect || '').toUpperCase() === 'MYSQL';
+  return [
+    {
+      id: 'cars',
+      label: 'Data Mobil',
+      description: 'Semua unit mobil bekas di katalog',
+      sql: 'SELECT id, nama_mobil, tahun, jarak_tempuh_ribu_km, transmisi, harga_rp, lokasi, klaster, status FROM cars ORDER BY id DESC LIMIT 50;',
+    },
+    {
+      id: 'cars_join',
+      label: 'Mobil + Merek & Segmen',
+      description: 'Gabungan mobil, merek, model, dan nama segmen',
+      sql: 'SELECT c.id, b.nama AS merek, m.nama AS model, c.nama_mobil, c.tahun, c.harga_rp, s.nama_pendek AS segmen, c.lokasi FROM cars c JOIN car_models m ON c.model_id = m.id JOIN brands b ON m.brand_id = b.id JOIN segments s ON c.klaster = s.id ORDER BY c.id DESC LIMIT 50;',
+    },
+    {
+      id: 'users',
+      label: 'Data Pengguna',
+      description: 'Daftar admin dan pembeli terdaftar',
+      sql: 'SELECT id, nama, email, role, kota_domisili, alamat_lengkap, is_active, created_at FROM users ORDER BY id DESC;',
+    },
+    {
+      id: 'test_drives',
+      label: 'Jadwal Test Drive',
+      description: 'Booking test drive lengkap dengan nama pembeli dan mobil',
+      sql: 'SELECT td.id, td.kode, u.nama AS pembeli, u.email, c.nama_mobil, td.tanggal, td.jam, td.cabang, td.status FROM test_drives td JOIN users u ON td.user_id = u.id JOIN cars c ON td.car_id = c.id ORDER BY td.tanggal DESC, td.jam DESC;',
+    },
+    {
+      id: 'favorites',
+      label: 'Mobil Favorit',
+      description: 'Daftar mobil yang disimpan pembeli',
+      sql: 'SELECT f.created_at, u.nama AS pembeli, c.nama_mobil, c.tahun, c.harga_rp, f.catatan FROM favorites f JOIN users u ON f.user_id = u.id JOIN cars c ON f.car_id = c.id ORDER BY f.created_at DESC;',
+    },
+    {
+      id: 'brands_models',
+      label: 'Merek & Model',
+      description: 'Rekap jumlah unit per merek dan model',
+      sql: 'SELECT b.nama AS merek, m.nama AS model, m.tipe_bodi, COUNT(c.id) AS jumlah_unit FROM car_models m JOIN brands b ON m.brand_id = b.id LEFT JOIN cars c ON c.model_id = m.id GROUP BY m.id, b.nama, m.nama, m.tipe_bodi ORDER BY jumlah_unit DESC;',
+    },
+    {
+      id: 'segments',
+      label: 'Segmen Pasar',
+      description: 'Jumlah mobil dan rata-rata harga tiap klaster',
+      sql: 'SELECT s.id AS klaster, s.nama_pendek, s.nama_lengkap, COUNT(c.id) AS total_mobil, ROUND(AVG(c.harga_rp)) AS rata_harga_rp FROM segments s LEFT JOIN cars c ON c.klaster = s.id GROUP BY s.id, s.nama_pendek, s.nama_lengkap ORDER BY s.id;',
+    },
+    {
+      id: 'ml_eval',
+      label: 'Evaluasi K-Means',
+      description: 'Nilai Inertia dan Silhouette setiap k',
+      sql: 'SELECT k, ROUND(inertia, 2) AS inertia, ROUND(silhouette, 4) AS silhouette, is_production, sumber FROM ml_evaluasi_k ORDER BY k;',
+    },
+    {
+      id: 'all_tables',
+      label: 'Daftar Semua Tabel',
+      description: isMysql
+        ? 'Lihat seluruh nama tabel di database MySQL'
+        : 'Lihat seluruh nama tabel di database SQLite',
+      sql: isMysql
+        ? 'SHOW TABLES;'
+        : "SELECT name AS nama_tabel FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name;",
+    },
+  ];
+}
+
+const DEFAULT_SQL_PRESETS = buildSqlPresets();
 
 export function DatabaseExplorerPage() {
+  const [dbInfo, setDbInfo] = useState<DatabaseInfoResponse | null>(null);
   const [tables, setTables] = useState<TableMeta[]>([]);
   const [tablesLoading, setTablesLoading] = useState(true);
   const [tablesError, setTablesError] = useState('');
@@ -123,22 +145,30 @@ export function DatabaseExplorerPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
 
+  const sqlPresets = buildSqlPresets(dbInfo?.dialect);
+
   // SQL Console states
-  const [sqlQuery, setSqlQuery] = useState(SQL_PRESETS[0].sql);
-  const [activePresetId, setActivePresetId] = useState<string>(SQL_PRESETS[0].id);
+  const [sqlQuery, setSqlQuery] = useState(DEFAULT_SQL_PRESETS[0].sql);
+  const [activePresetId, setActivePresetId] = useState<string>(DEFAULT_SQL_PRESETS[0].id);
   const [sqlResult, setSqlResult] = useState<SqlResultResponse | null>(null);
   const [sqlRunning, setSqlRunning] = useState(false);
   const [sqlError, setSqlError] = useState('');
   const [copiedSql, setCopiedSql] = useState(false);
 
-  // Load tables list
+  // Load tables list & DB engine info
   const loadTablesList = useCallback(() => {
     setTablesLoading(true);
     setTablesError('');
-    apiFetch<TableMeta[] | { tables?: TableMeta[] }>('/database/tables')
-      .then((res) => {
+    Promise.all([
+      apiFetch<TableMeta[] | { tables?: TableMeta[] }>('/database/tables'),
+      apiFetch<DatabaseInfoResponse>('/database/info').catch(() => null),
+    ])
+      .then(([res, info]) => {
         const list = Array.isArray(res) ? res : res.tables || [];
         setTables(list);
+        if (info) {
+          setDbInfo(info);
+        }
       })
       .catch((err: unknown) => {
         setTablesError(
@@ -232,13 +262,30 @@ export function DatabaseExplorerPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="rounded-xl bg-[#2563EB] p-2.5 text-white shrink-0">
               <Database aria-hidden="true" className="h-5 w-5" />
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               Web Database Explorer
             </h1>
+            {dbInfo && (
+              <span
+                title={dbInfo.engine_url || dbInfo.database_name}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold tracking-wide border ${
+                  dbInfo.is_persistent
+                    ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                    : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                }`}
+              >
+                <span className="font-mono">{dbInfo.dialect}</span>
+                <span aria-hidden="true">·</span>
+                <span>{dbInfo.is_persistent ? 'Persisten' : 'Lokal'}</span>
+                <span className="hidden sm:inline font-normal opacity-80">
+                  ({dbInfo.database_name})
+                </span>
+              </span>
+            )}
           </div>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
             Penjelajahan langsung skema, inspeksi data real-time, dan konsol kueri SQL CekGarasi
@@ -478,7 +525,7 @@ export function DatabaseExplorerPage() {
             </p>
           </div>
           <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-            Hanya mendukung query baca (SELECT / WITH / PRAGMA)
+            Hanya mendukung query baca (SELECT / WITH / SHOW / PRAGMA)
           </span>
         </div>
 
@@ -488,7 +535,7 @@ export function DatabaseExplorerPage() {
             Template Query Siap Pakai (Klik untuk langsung jalankan)
           </span>
           <div className="flex flex-wrap gap-2">
-            {SQL_PRESETS.map((preset) => {
+            {sqlPresets.map((preset) => {
               const isSelected = activePresetId === preset.id;
               return (
                 <button

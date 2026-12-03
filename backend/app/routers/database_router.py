@@ -1,15 +1,17 @@
-import re
 import csv
 import io
+import math
+import re
 import time
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
-from sqlalchemy import text, inspect
 
-from ..db import get_db, engine
-from .. import models, auth
+from .. import auth, models
+from ..db import engine, get_db, get_safe_db_summary
 
 router = APIRouter(prefix="/api/database", tags=["Web Database Explorer"])
 
@@ -32,13 +34,28 @@ ALLOWED_TABLES = [
     "view_history",
     "test_drives",
     "ml_evaluasi_k",
-    "ml_metrik"
+    "ml_metrik",
+    "ml_uji_skenario",
+    "media_assets",
 ]
+
+
+def _serialize_cell(value: Any) -> Any:
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return f"<binary {len(value):,} bytes>"
+    if isinstance(value, time.struct_time):
+        return str(value)
+    return value
+
+
+def _is_binary_column(col_meta: Dict[str, Any]) -> bool:
+    col_type = str(col_meta.get("type", "")).upper()
+    return any(tok in col_type for tok in ("BLOB", "BINARY", "BYTEA"))
 
 
 @router.get("/info")
 def get_database_info(db: Session = Depends(get_db)):
-    dialect_name = engine.dialect.name
+    summary = get_safe_db_summary(engine)
     inspector = inspect(engine)
     all_table_names = [t for t in inspector.get_table_names() if not t.startswith("alembic_")]
 
@@ -52,12 +69,14 @@ def get_database_info(db: Session = Depends(get_db)):
 
     return {
         "status": "connected",
-        "dialect": dialect_name.upper(),
-        "database_name": engine.url.database or "cekgarasi",
+        "dialect": summary["dialect"].upper(),
+        "database_name": summary["database_name"],
+        "host": summary["host"],
         "total_tables": len(all_table_names),
         "total_records": total_records,
-        "is_production": False,
-        "engine_url": str(engine.url).split("@")[-1] if "@" in str(engine.url) else str(engine.url)
+        "is_production": summary["is_production"],
+        "is_persistent": summary["is_persistent"],
+        "engine_url": summary["safe_url"],
     }
 
 
@@ -82,14 +101,14 @@ def list_tables(db: Session = Depends(get_db)):
                 "name": col["name"],
                 "type": str(col["type"]),
                 "nullable": col.get("nullable", True),
-                "primary_key": bool(col.get("primary_key", False))
+                "primary_key": bool(col.get("primary_key", False)),
             })
 
         tables.append({
             "table_name": tbl,
             "row_count": count,
             "column_count": len(columns),
-            "columns": columns
+            "columns": columns,
         })
 
     return sorted(tables, key=lambda x: x["table_name"])
@@ -104,35 +123,31 @@ def get_table_data(
     search: Optional[str] = None,
     sort_by: Optional[str] = None,
     sort_dir: Optional[str] = "asc",
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     clean_table = re.sub(r"[^a-zA-Z0-9_]", "", table_name)
     inspector = inspect(engine)
     if clean_table not in inspector.get_table_names():
         raise HTTPException(status_code=404, detail=f"Tabel '{clean_table}' tidak ditemukan di database.")
 
-    columns = [col["name"] for col in inspector.get_columns(clean_table)]
+    col_metas = inspector.get_columns(clean_table)
+    columns = [col["name"] for col in col_metas]
+    searchable_columns = [col["name"] for col in col_metas if not _is_binary_column(col)]
 
-    # Count total rows
     count_sql = f"SELECT COUNT(*) FROM `{clean_table}`"
     params: Dict[str, Any] = {}
 
     keyword = (q or search or "").strip()
     cast_type = "CHAR" if engine.dialect.name == "mysql" else "TEXT"
     where_clauses = []
-    if keyword:
-        # Search across all columns safely
-        search_terms = []
-        for col_name in columns:
-            search_terms.append(f"CAST(`{col_name}` AS {cast_type}) LIKE :search_query")
-        if search_terms:
-            where_clauses.append(f"({' OR '.join(search_terms)})")
-            params["search_query"] = f"%{keyword}%"
+    if keyword and searchable_columns:
+        search_terms = [f"CAST(`{col_name}` AS {cast_type}) LIKE :search_query" for col_name in searchable_columns]
+        where_clauses.append(f"({' OR '.join(search_terms)})")
+        params["search_query"] = f"%{keyword}%"
 
     where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     total_count = db.execute(text(f"{count_sql}{where_sql}"), params).scalar() or 0
 
-    # Build select query
     order_sql = ""
     if sort_by and sort_by in columns:
         direction = "DESC" if str(sort_dir).lower() == "desc" else "ASC"
@@ -146,17 +161,8 @@ def get_table_data(
     params["offset"] = offset
 
     result = db.execute(text(select_sql), params)
-    rows = []
-    for r in result.mappings():
-        row_dict = {}
-        for k, v in r.items():
-            if isinstance(v, (time.struct_time,)):
-                row_dict[k] = str(v)
-            else:
-                row_dict[k] = v
-        rows.append(row_dict)
+    rows = [{k: _serialize_cell(v) for k, v in r.items()} for r in result.mappings()]
 
-    import math
     return {
         "table_name": clean_table,
         "columns": columns,
@@ -164,7 +170,7 @@ def get_table_data(
         "total": total_count,
         "page": page,
         "limit": limit,
-        "total_pages": math.ceil(total_count / limit) if total_count > 0 else 1
+        "total_pages": math.ceil(total_count / limit) if total_count > 0 else 1,
     }
 
 
@@ -172,26 +178,24 @@ def get_table_data(
 def execute_sql_query(
     payload: SQLQueryRequest,
     admin: models.User = Depends(auth.get_current_admin),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     query_str = payload.query.strip()
 
-    # Safety check: only allow read-only queries for the web database viewer
     clean_check = query_str.lstrip(" \t\n\r;(").upper()
-    allowed_prefixes = ("SELECT", "WITH", "SHOW", "EXPLAIN", "PRAGMA")
+    allowed_prefixes = ("SELECT", "WITH", "SHOW", "EXPLAIN", "PRAGMA", "DESCRIBE")
     if not clean_check.startswith(allowed_prefixes):
         raise HTTPException(
             status_code=400,
-            detail="Demi keamanan data, hanya query baca (SELECT / WITH / SHOW / EXPLAIN / PRAGMA) yang diizinkan melalui Web SQL Console."
+            detail="Demi keamanan data, hanya query baca (SELECT / WITH / SHOW / EXPLAIN / PRAGMA) yang diizinkan melalui Web SQL Console.",
         )
 
-    # Disallow destructive statements inside query
     forbidden = ["DROP", "DELETE", "TRUNCATE", "UPDATE", "INSERT", "ALTER", "REPLACE"]
     for word in forbidden:
         if re.search(r"\b" + word + r"\b", query_str, re.IGNORECASE):
             raise HTTPException(
                 status_code=400,
-                detail=f"Operasi manipulasi data '{word}' tidak diizinkan di Web SQL Console."
+                detail=f"Operasi manipulasi data '{word}' tidak diizinkan di Web SQL Console.",
             )
 
     max_rows = min(max(int(payload.limit or 200), 1), 1000)
@@ -202,20 +206,22 @@ def execute_sql_query(
 
         if result.returns_rows:
             columns = list(result.keys())
-            rows = [dict(r) for r in result.mappings().fetchmany(max_rows)]
+            rows = [
+                {k: _serialize_cell(v) for k, v in r.items()}
+                for r in result.mappings().fetchmany(max_rows)
+            ]
             return {
                 "status": "success",
                 "columns": columns,
                 "rows": rows,
                 "row_count": len(rows),
-                "elapsed_ms": elapsed_ms
+                "elapsed_ms": elapsed_ms,
             }
-        else:
-            return {
-                "status": "success",
-                "message": "Query berhasil dieksekusi.",
-                "elapsed_ms": elapsed_ms
-            }
+        return {
+            "status": "success",
+            "message": "Query berhasil dieksekusi.",
+            "elapsed_ms": elapsed_ms,
+        }
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Error saat mengeksekusi SQL: {str(e)}")
 
@@ -224,7 +230,7 @@ def execute_sql_query(
 def export_table(
     table_name: str,
     format: str = Query("json", pattern="^(json|csv)$"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     clean_table = re.sub(r"[^a-zA-Z0-9_]", "", table_name)
     inspector = inspect(engine)
@@ -232,7 +238,7 @@ def export_table(
         raise HTTPException(status_code=404, detail="Tabel tidak ditemukan.")
 
     result = db.execute(text(f"SELECT * FROM `{clean_table}`"))
-    rows = [dict(r) for r in result.mappings().fetchall()]
+    rows = [{k: _serialize_cell(v) for k, v in r.items()} for r in result.mappings().fetchall()]
 
     if format == "csv":
         output = io.StringIO()
@@ -243,7 +249,7 @@ def export_table(
         return Response(
             content=output.getvalue(),
             media_type="text/csv",
-            headers={"Content-Disposition": f"attachment; filename={clean_table}.csv"}
+            headers={"Content-Disposition": f"attachment; filename={clean_table}.csv"},
         )
 
     return rows

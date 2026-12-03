@@ -17,6 +17,7 @@ from sqlalchemy import (
     BigInteger,
     Float,
     JSON,
+    LargeBinary,
     text
 )
 from sqlalchemy.dialects.mysql import (
@@ -24,7 +25,8 @@ from sqlalchemy.dialects.mysql import (
     SMALLINT as MYSQL_SMALLINT,
     INTEGER as MYSQL_INTEGER,
     BIGINT as MYSQL_BIGINT,
-    DOUBLE
+    DOUBLE,
+    LONGBLOB
 )
 from sqlalchemy.orm import relationship
 from .db import Base
@@ -320,6 +322,18 @@ class WhatsAppSetting(Base):
     sender_number = Column(String(40), nullable=True)
     provider_name = Column(String(60), nullable=False, default="fonnte")
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow, server_default=text("CURRENT_TIMESTAMP"))
+
+
+class MediaAsset(Base):
+    __tablename__ = "media_assets"
+
+    id = Column(Integer().with_variant(MYSQL_INTEGER(unsigned=True), "mysql"), primary_key=True, autoincrement=True)
+    filename = Column(String(190), nullable=False, unique=True, index=True)
+    content_type = Column(String(80), nullable=False, default="image/jpeg")
+    size_bytes = Column(Integer().with_variant(MYSQL_INTEGER(unsigned=True), "mysql"), nullable=False)
+    data = Column(LargeBinary().with_variant(LONGBLOB(), "mysql"), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow, server_default=text("CURRENT_TIMESTAMP"))
+
 
 
 
