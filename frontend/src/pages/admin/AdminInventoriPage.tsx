@@ -86,6 +86,8 @@ export function AdminInventoriPage() {
   const [bulkStatusTarget, setBulkStatusTarget] = useState<'tayang' | 'draft'>('tayang');
   const [deleteConfirmCar, setDeleteConfirmCar] = useState<CarItem | null>(null);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isGeneratingBarcode, setIsGeneratingBarcode] = useState(false);
 
   // Form states for "Tambah Unit" drawer
@@ -785,18 +787,41 @@ export function AdminInventoriPage() {
     }
   };
 
+  // Close delete modals with Escape key
+  useEffect(() => {
+    if (!deleteConfirmCar && !isBulkDeleteModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deleteSubmitting) {
+        setDeleteConfirmCar(null);
+        setIsBulkDeleteModalOpen(false);
+        setDeleteError(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteConfirmCar, isBulkDeleteModalOpen, deleteSubmitting]);
+
   // Single Delete
   const handleConfirmSingleDelete = async () => {
-    if (!deleteConfirmCar) return;
+    if (!deleteConfirmCar || deleteSubmitting) return;
+    setDeleteSubmitting(true);
+    setDeleteError(null);
+    const targetId = deleteConfirmCar.id;
+    const targetName = deleteConfirmCar.nama_mobil;
     try {
-      await apiFetch(`/admin/mobil/${deleteConfirmCar.id}`, {
+      const res = await apiFetch<{ message?: string }>(`/admin/mobil/${targetId}`, {
         method: 'DELETE',
       });
-      setToastMsg(`Unit "${deleteConfirmCar.nama_mobil}" berhasil dihapus.`);
+      setSelectedIds((prev) => prev.filter((id) => id !== targetId));
+      setToastMsg(res?.message || `Unit "${targetName}" berhasil dihapus.`);
       setDeleteConfirmCar(null);
       loadCars(page);
-    } catch {
-      alert('Gagal menghapus unit mobil.');
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : 'Gagal menghapus unit mobil. Silakan coba lagi.'
+      );
+    } finally {
+      setDeleteSubmitting(false);
     }
   };
 
@@ -823,10 +848,12 @@ export function AdminInventoriPage() {
 
   // Bulk Delete
   const handleApplyBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
+    if (selectedIds.length === 0 || deleteSubmitting) return;
+    setDeleteSubmitting(true);
+    setDeleteError(null);
     try {
       const count = selectedIds.length;
-      await apiFetch('/admin/mobil/hapus-massal', {
+      const res = await apiFetch<{ message?: string }>('/admin/mobil/hapus-massal', {
         method: 'POST',
         body: JSON.stringify({
           car_ids: selectedIds,
@@ -834,10 +861,14 @@ export function AdminInventoriPage() {
       });
       setIsBulkDeleteModalOpen(false);
       setSelectedIds([]);
-      setToastMsg(`${count} unit mobil terpilih berhasil dihapus.`);
+      setToastMsg(res?.message || `${count} unit mobil terpilih berhasil dihapus.`);
       loadCars(1);
-    } catch {
-      alert('Gagal menghapus unit massal.');
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : 'Gagal menghapus unit massal. Silakan coba lagi.'
+      );
+    } finally {
+      setDeleteSubmitting(false);
     }
   };
 
@@ -1298,12 +1329,15 @@ export function AdminInventoriPage() {
             </button>
 
             {/* Bulk Delete Button */}
-            <button 
-              type="button" 
-              onClick={() => setIsBulkDeleteModalOpen(true)}
-              className="px-3.5 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-bold shadow-2xs hover:bg-rose-100 transition-colors cursor-pointer flex items-center gap-1.5"
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError(null);
+                setIsBulkDeleteModalOpen(true);
+              }}
+              className="px-3.5 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 font-bold shadow-2xs hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors cursor-pointer flex items-center gap-1.5"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
               <span>Hapus ({selectedIds.length})</span>
             </button>
           </div>
@@ -1506,11 +1540,15 @@ export function AdminInventoriPage() {
                           {/* Delete Button */}
                           <button
                             type="button"
-                            onClick={() => setDeleteConfirmCar(car)}
-                            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors shadow-2xs cursor-pointer"
+                            aria-label={`Hapus unit ${car.nama_mobil}`}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteConfirmCar(car);
+                            }}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1B2238] hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-700 dark:hover:text-rose-300 hover:border-rose-300 dark:hover:border-rose-500/40 transition-colors shadow-2xs cursor-pointer"
                             title="Hapus Mobil dari Katalog"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </td>
@@ -1658,38 +1696,61 @@ export function AdminInventoriPage() {
       {/* ======================= MODAL: Konfirmasi Hapus Single ======================= */}
       <AnimatePresence>
         {deleteConfirmCar && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-single-title"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-sm bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 space-y-4"
+              className="w-full max-w-sm bg-[#F1F4F8] dark:bg-[#131726] rounded-2xl p-6 shadow-2xl border border-slate-300 dark:border-slate-700/80 space-y-4"
             >
-              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
-                <Trash2 className="h-5 w-5" />
+              <div className="w-11 h-11 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+                <Trash2 aria-hidden="true" className="h-5 w-5" />
               </div>
 
-              <div className="text-center space-y-1">
-                <h3 className="text-base font-extrabold text-[#001540]">Hapus Unit Mobil?</h3>
-                <p className="text-xs text-slate-500">
-                  Apakah Anda yakin ingin menghapus unit <span className="font-bold text-slate-700">"{deleteConfirmCar.nama_mobil}"</span>? Tindakan ini tidak dapat dibatalkan.
+              <div className="text-center space-y-1.5">
+                <h3 id="delete-single-title" className="text-base font-extrabold text-slate-900 dark:text-white">
+                  Hapus Unit Mobil?
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  Apakah Anda yakin ingin menghapus unit{' '}
+                  <span className="font-bold text-slate-900 dark:text-white">"{deleteConfirmCar.nama_mobil}"</span>?
+                  Data fitur, favorit, dan jadwal test drive terkait juga akan dibersihkan.
                 </p>
               </div>
+
+              {deleteError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/60 px-3 py-2.5 text-xs font-medium text-rose-800 dark:text-rose-200"
+                >
+                  {deleteError}
+                </div>
+              )}
 
               <div className="flex items-center justify-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setDeleteConfirmCar(null)}
-                  className="w-1/2 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  disabled={deleteSubmitting}
+                  onClick={() => {
+                    setDeleteConfirmCar(null);
+                    setDeleteError(null);
+                  }}
+                  className="w-1/2 min-h-[44px] py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#1B2238] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#232C47] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
+                  disabled={deleteSubmitting}
                   onClick={handleConfirmSingleDelete}
-                  className="w-1/2 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold shadow-md hover:bg-rose-700 cursor-pointer"
+                  className="w-1/2 min-h-[44px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs font-bold shadow-sm disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#131726]"
                 >
-                  Hapus Unit
+                  {deleteSubmitting ? 'Menghapus...' : 'Hapus Unit'}
                 </button>
               </div>
             </motion.div>
@@ -1700,53 +1761,75 @@ export function AdminInventoriPage() {
       {/* ======================= MODAL: Konfirmasi Hapus Massal ======================= */}
       <AnimatePresence>
         {isBulkDeleteModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-bulk-title"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-sm bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 space-y-4"
+              className="w-full max-w-sm bg-[#F1F4F8] dark:bg-[#131726] rounded-2xl p-6 shadow-2xl border border-slate-300 dark:border-slate-700/80 space-y-4"
             >
-              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
-                <Trash2 className="h-5 w-5" />
+              <div className="w-11 h-11 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+                <Trash2 aria-hidden="true" className="h-5 w-5" />
               </div>
 
-              <div className="text-center space-y-1">
-                <h3 className="text-base font-extrabold text-[#001540]">Hapus {selectedIds.length} Unit Terpilih?</h3>
-                <p className="text-xs text-slate-500">
-                  Semua unit yang Anda centang akan dihapus dari inventori dealer.
+              <div className="text-center space-y-1.5">
+                <h3 id="delete-bulk-title" className="text-base font-extrabold text-slate-900 dark:text-white">
+                  Hapus {selectedIds.length} Unit Terpilih?
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  Semua unit yang Anda centang beserta data relasi terkait akan dihapus dari inventori dealer.
                 </p>
               </div>
 
               {selectedCars.length > 0 && (
-                <div className="bg-rose-50/60 p-2.5 rounded-xl border border-rose-200 space-y-1 max-h-32 overflow-y-auto text-left">
+                <div className="bg-rose-50 dark:bg-rose-950/40 p-3 rounded-xl border border-rose-200 dark:border-rose-500/30 space-y-1 max-h-32 overflow-y-auto text-left">
                   {selectedCars.map((c) => (
-                    <div key={c.id} className="text-[11px] font-semibold text-rose-900 truncate">
-                      • {c.nama_mobil} <span className="text-[10px] text-rose-500 font-mono">(ID #{c.id})</span>
+                    <div key={c.id} className="text-xs font-semibold text-rose-900 dark:text-rose-200 truncate">
+                      • {c.nama_mobil}{' '}
+                      <span className="text-[11px] text-rose-700 dark:text-rose-300 font-mono">(ID #{c.id})</span>
                     </div>
                   ))}
                   {selectedIds.length > selectedCars.length && (
-                    <div className="text-[10px] text-slate-400 italic">
+                    <div className="text-xs text-slate-600 dark:text-slate-400 italic">
                       + {selectedIds.length - selectedCars.length} unit lainnya
                     </div>
                   )}
                 </div>
               )}
 
+              {deleteError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/60 px-3 py-2.5 text-xs font-medium text-rose-800 dark:text-rose-200"
+                >
+                  {deleteError}
+                </div>
+              )}
+
               <div className="flex items-center justify-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsBulkDeleteModalOpen(false)}
-                  className="w-1/2 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  disabled={deleteSubmitting}
+                  onClick={() => {
+                    setIsBulkDeleteModalOpen(false);
+                    setDeleteError(null);
+                  }}
+                  className="w-1/2 min-h-[44px] py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#1B2238] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#232C47] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
+                  disabled={deleteSubmitting}
                   onClick={handleApplyBulkDelete}
-                  className="w-1/2 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold shadow-md hover:bg-rose-700 cursor-pointer"
+                  className="w-1/2 min-h-[44px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs font-bold shadow-sm disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#131726]"
                 >
-                  Ya, Hapus Semua
+                  {deleteSubmitting ? 'Menghapus...' : 'Ya, Hapus Semua'}
                 </button>
               </div>
             </motion.div>

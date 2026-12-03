@@ -130,7 +130,7 @@ class User(Base):
 
     segmen_awal = relationship("Segment", back_populates="users")
     favorites = relationship("Favorite", back_populates="user", cascade="all, delete-orphan")
-    test_drives = relationship("TestDrive", back_populates="user")
+    test_drives = relationship("TestDrive", back_populates="user", cascade="all, delete-orphan")
 
 
 class Car(Base):
@@ -181,7 +181,7 @@ class Car(Base):
     creator = relationship("User", foreign_keys=[dibuat_oleh])
     features = relationship("CarFeature", back_populates="car", cascade="all, delete-orphan")
     favorites = relationship("Favorite", back_populates="car", cascade="all, delete-orphan")
-    test_drives = relationship("TestDrive", back_populates="car")
+    test_drives = relationship("TestDrive", back_populates="car", cascade="all, delete-orphan")
 
 
 class CarFeature(Base):
@@ -228,8 +228,8 @@ class TestDrive(Base):
 
     id = Column(Integer().with_variant(MYSQL_INTEGER(unsigned=True), "mysql"), primary_key=True, autoincrement=True)
     kode = Column(String(20), nullable=False, unique=True)
-    user_id = Column(Integer().with_variant(MYSQL_INTEGER(unsigned=True), "mysql"), ForeignKey("users.id"), nullable=False)
-    car_id = Column(Integer().with_variant(MYSQL_INTEGER(unsigned=True), "mysql"), ForeignKey("cars.id"), nullable=False)
+    user_id = Column(Integer().with_variant(MYSQL_INTEGER(unsigned=True), "mysql"), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    car_id = Column(Integer().with_variant(MYSQL_INTEGER(unsigned=True), "mysql"), ForeignKey("cars.id", ondelete="CASCADE"), nullable=False)
     tanggal = Column(Date, nullable=False)
     jam = Column(Time, nullable=False)
     cabang = Column(String(60), nullable=False)

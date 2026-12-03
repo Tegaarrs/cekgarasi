@@ -565,6 +565,20 @@ def update_car(
     }
 
 
+def _delete_cars_with_relations(db: Session, car_ids: List[int]) -> dict:
+    """Safely delete cars and all child FK rows (works on both existing SQLite and MySQL schemas)."""
+    unique_ids = sorted({int(cid) for cid in car_ids if cid is not None})
+    if not unique_ids:
+        return {"deleted_cars": 0, "deleted_test_drives": 0}
+
+    db.query(models.CarFeature).filter(models.CarFeature.car_id.in_(unique_ids)).delete(synchronize_session=False)
+    db.query(models.Favorite).filter(models.Favorite.car_id.in_(unique_ids)).delete(synchronize_session=False)
+    db.query(models.ViewHistory).filter(models.ViewHistory.car_id.in_(unique_ids)).delete(synchronize_session=False)
+    deleted_tds = db.query(models.TestDrive).filter(models.TestDrive.car_id.in_(unique_ids)).delete(synchronize_session=False)
+    deleted_cars = db.query(models.Car).filter(models.Car.id.in_(unique_ids)).delete(synchronize_session=False)
+    return {"deleted_cars": int(deleted_cars), "deleted_test_drives": int(deleted_tds)}
+
+
 @router.delete("/mobil/{car_id}")
 def delete_car(
     car_id: int,
@@ -575,10 +589,29 @@ def delete_car(
     if not car:
         raise HTTPException(status_code=404, detail="Mobil tidak ditemukan.")
 
-    db.delete(car)
-    db.commit()
+    car_name = car.nama_mobil
+    try:
+        stats = _delete_cars_with_relations(db, [car_id])
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Gagal menghapus unit mobil '{car_name}': {str(exc)}"
+        )
+
     ml_service.invalidate_stats_cache()
-    return {"status": "success", "message": "Mobil berhasil dihapus."}
+    extra = (
+        f" beserta {stats['deleted_test_drives']} jadwal test drive terkait"
+        if stats["deleted_test_drives"] > 0
+        else ""
+    )
+    return {
+        "status": "success",
+        "message": f"Unit '{car_name}' berhasil dihapus{extra}.",
+        "deleted_cars": stats["deleted_cars"],
+        "deleted_test_drives": stats["deleted_test_drives"],
+    }
 
 
 @router.post("/mobil/status-massal")
@@ -609,10 +642,23 @@ def bulk_delete_cars(
     if not payload.car_ids:
         return {"status": "success", "message": "Tidak ada unit yang dipilih."}
 
-    deleted_count = db.query(models.Car).filter(models.Car.id.in_(payload.car_ids)).delete(synchronize_session=False)
-    db.commit()
+    try:
+        stats = _delete_cars_with_relations(db, payload.car_ids)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Gagal menghapus unit massal: {str(exc)}"
+        )
+
     ml_service.invalidate_stats_cache()
-    return {"status": "success", "message": f"{deleted_count} unit mobil berhasil dihapus."}
+    return {
+        "status": "success",
+        "message": f"{stats['deleted_cars']} unit mobil berhasil dihapus.",
+        "deleted_cars": stats["deleted_cars"],
+        "deleted_test_drives": stats["deleted_test_drives"],
+    }
 
 
 class UploadUrlRequest(BaseModel):
@@ -1454,12 +1500,18 @@ def delete_admin_buyer(
     user_name = user.nama
     user_email = user.email
 
-    # Bersihkan relasi terkait
-    db.query(models.Favorite).filter(models.Favorite.user_id == user_id).delete(synchronize_session=False)
-    db.query(models.TestDrive).filter(models.TestDrive.user_id == user_id).update({models.TestDrive.user_id: None}, synchronize_session=False)
+    # Bersihkan relasi terkait sebelum menghapus pengguna
+    try:
+        db.query(models.Favorite).filter(models.Favorite.user_id == user_id).delete(synchronize_session=False)
+        db.query(models.ViewHistory).filter(models.ViewHistory.user_id == user_id).delete(synchronize_session=False)
+        db.query(models.TestDrive).filter(models.TestDrive.user_id == user_id).delete(synchronize_session=False)
+        db.query(models.Car).filter(models.Car.dibuat_oleh == user_id).update({models.Car.dibuat_oleh: None}, synchronize_session=False)
 
-    db.delete(user)
-    db.commit()
+        db.delete(user)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Gagal menghapus akun pengguna '{user_name}': {str(exc)}")
     return {
         "status": "success",
         "message": f"Akun pengguna '{user_name}' ({user_email}) berhasil dihapus."
