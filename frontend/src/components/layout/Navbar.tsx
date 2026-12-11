@@ -269,7 +269,7 @@ export function Navbar() {
                             onClick={() => setActiveMenu(null)}
                             className="flex items-center justify-between p-2 rounded-xl bg-[#5B4EF0] hover:bg-[#4B3FE0] text-white transition-colors font-medium text-xs shadow-xs"
                           >
-                            <span>Semua 610 Unit</span>
+                            <span>Semua 609 Unit</span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </Link>
                         </div>

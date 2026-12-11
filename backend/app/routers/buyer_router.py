@@ -98,9 +98,13 @@ def get_segments(db: Session = Depends(get_db)):
     harga_max = int(max(prices)) if prices else 542000000
     harga_median = float(statistics.median(prices)) if prices else 177000000.0
 
-    # Get silhouette_k3 from MLEvaluasiK
+    # Get silhouette_k3 & K-Medoids summary
     eval_k3 = db.query(models.MLEvaluasiK).filter(models.MLEvaluasiK.k == 3).first()
     silhouette_k3 = float(eval_k3.silhouette) if eval_k3 else 0.3061
+    medoids_map = ml_service.medoid_cars_info(db)
+    kmed_sil_k3 = float(ml_service.KMEDOIDS_ARTIFACT.get("silhouette_k3", 0.3028))
+    ari_k3 = float(ml_service.KMEDOIDS_ARTIFACT.get("ari_vs_kmeans_k3", 0.8167))
+    konsensus_k3 = float(ml_service.KMEDOIDS_ARTIFACT.get("agreement_pct_k3", 93.27))
 
     # Segment with max count
     max_count = -1
@@ -160,6 +164,7 @@ def get_segments(db: Session = Depends(get_db)):
             "top_3_model": model_teratas,
             "klaster": s.id,
             "terbesar": (s.id == max_seg_id),
+            "medoid_mobil": medoids_map.get(s.id),
             "stats": st
         }
         segment_items.append(seg_data)
@@ -170,7 +175,10 @@ def get_segments(db: Session = Depends(get_db)):
         "harga_min": harga_min,
         "harga_max": harga_max,
         "harga_median": harga_median,
-        "silhouette_k3": silhouette_k3
+        "silhouette_k3": silhouette_k3,
+        "kmedoids_silhouette_k3": kmed_sil_k3,
+        "ari_kmeans_kmedoids": ari_k3,
+        "konsensus_persen": konsensus_k3,
     }
 
     return {

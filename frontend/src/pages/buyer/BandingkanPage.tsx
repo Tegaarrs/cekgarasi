@@ -66,6 +66,21 @@ interface SimilarCarSuggestion {
   foto?: string | null;
 }
 
+interface MedoidCarInfo {
+  klaster: number;
+  nama_pendek: string;
+  car_id: number;
+  nama_mobil: string;
+  merek: string;
+  tipe_bodi?: string | null;
+  tahun: number;
+  jarak_tempuh_ribu_km: number;
+  harga_rp: number;
+  total_fitur: number;
+  transmisi: string;
+  lokasi?: string | null;
+}
+
 interface SegmentDetail {
   klaster: number;
   slug: string;
@@ -83,11 +98,18 @@ interface SegmentDetail {
   mean_total_fitur: number;
   top_3_model: Array<{ model: string; count: number }>;
   terbesar?: boolean;
+  medoid_mobil?: MedoidCarInfo | null;
 }
 
 interface SegmenApiResponse {
   segmen: SegmentDetail[];
   total_mobil: number;
+  global?: {
+    silhouette_k3?: number;
+    kmedoids_silhouette_k3?: number;
+    ari_kmeans_kmedoids?: number;
+    konsensus_persen?: number;
+  };
 }
 
 interface SebaranCarPoint {
@@ -253,7 +275,7 @@ export function BandingkanPage() {
     loadComparedCars(initialIds);
   }, [initialIds, loadComparedCars]);
 
-  // Fetch market category benchmarks and 610-unit price distribution
+  // Fetch market category benchmarks and 609-unit price distribution
   useEffect(() => {
     setLoadingMarket(true);
     Promise.all([
@@ -265,7 +287,7 @@ export function BandingkanPage() {
           if (Array.isArray(segRes.segmen)) {
             setMarketData(segRes);
           } else if (Array.isArray(segRes)) {
-            setMarketData({ segmen: segRes, total_mobil: 610 });
+            setMarketData({ segmen: segRes, total_mobil: 609 });
           }
         }
         if (Array.isArray(sebaranRes)) {
@@ -517,7 +539,7 @@ export function BandingkanPage() {
     return comparedCars.some((c) => carHasFeature(c, featureName) !== firstHas);
   };
 
-  const totalMobil = marketData?.total_mobil || scatterPointsRaw.length || 610;
+  const totalMobil = marketData?.total_mobil || scatterPointsRaw.length || 609;
   const activeMeta = CATEGORY_MARKETING[activeKlaster] || CATEGORY_MARKETING[0];
 
   return (
@@ -1257,6 +1279,55 @@ export function BandingkanPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Unit Acuan Representatif Kelas (K-Medoids FasterPAM) */}
+                  {activeCategory.medoid_mobil && (
+                    <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/35 p-3.5 transition-colors duration-200">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 dark:bg-indigo-900/80 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700">
+                              Unit Acuan Standar Kelas (Prototipe K-Medoids)
+                            </span>
+                            {typeof marketData?.global?.konsensus_persen === 'number' && (
+                              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                Konsensus K-Means &amp; K-Medoids: {marketData.global.konsensus_persen.toFixed(2)}%
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                            #{activeCategory.medoid_mobil.car_id}{' '}
+                            {activeCategory.medoid_mobil.merek ? `${activeCategory.medoid_mobil.merek} ` : ''}
+                            {activeCategory.medoid_mobil.nama_mobil}
+                          </div>
+                          <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                            <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                              Rp {formatAngka(activeCategory.medoid_mobil.harga_rp)}
+                            </span>
+                            <span>• Tahun {activeCategory.medoid_mobil.tahun}</span>
+                            <span>• {activeCategory.medoid_mobil.jarak_tempuh_ribu_km.toFixed(1)} rb km</span>
+                            <span>• {activeCategory.medoid_mobil.total_fitur} fitur</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleAddCar(activeCategory.medoid_mobil!.car_id, true)}
+                            className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-xs font-bold text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                          >
+                            + Bandingkan Acuan
+                          </button>
+                          <Link
+                            to={`/mobil/${activeCategory.medoid_mobil.car_id}`}
+                            className="rounded-lg border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                          >
+                            Lihat Detail
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Top Popular Models with 1-click "+ Bandingkan" */}
                   <div>

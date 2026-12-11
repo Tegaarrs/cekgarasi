@@ -288,6 +288,91 @@ def ensure_auth_users_synced(target_engine=None) -> None:
         db.close()
 
 
+def ensure_clean_dataset_and_metrics_synced(target_engine=None) -> None:
+    """
+    One-time idempotent alignment for existing production DBs (e.g., Railway MySQL)
+    that bootstrapped before the authoritative 609-row used_car.csv + K-Medoids update:
+    - Removes legacy corrupted row #610 ('Xenia Kalcer', 61300 rb km) if present.
+    - Restores exact CSV feature rows on IDs (242, 427, 494, 600, 605) if they still carry legacy total_fitur=8.
+    - Ensures dual-model K-Means & K-Medoids metrics exist in ml_metrik.
+    Never overwrites future admin car additions.
+    """
+    from . import models
+
+    eng = target_engine or engine
+    session_factory = SessionLocal if target_engine is None else sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    db = session_factory()
+    try:
+        changed = False
+
+        # 1. Remove legacy corrupted row #610 ('Xenia Kalcer' with typo 61,300 rb km) if still present
+        legacy_610 = (
+            db.query(models.Car)
+            .filter(models.Car.id == 610, models.Car.nama_mobil == "Xenia Kalcer")
+            .first()
+        )
+        if legacy_610 and float(legacy_610.jarak_tempuh_ribu_km) > 1000.0:
+            old_model_id = legacy_610.model_id
+            db.query(models.CarFeature).filter(models.CarFeature.car_id == 610).delete(synchronize_session=False)
+            db.query(models.Favorite).filter(models.Favorite.car_id == 610).delete(synchronize_session=False)
+            db.query(models.ViewHistory).filter(models.ViewHistory.car_id == 610).delete(synchronize_session=False)
+            db.query(models.TestDrive).filter(models.TestDrive.car_id == 610).delete(synchronize_session=False)
+            db.delete(legacy_610)
+            db.flush()
+            if old_model_id and db.query(models.Car).filter(models.Car.model_id == old_model_id).count() == 0:
+                db.query(models.CarModel).filter(models.CarModel.id == old_model_id).delete(synchronize_session=False)
+            changed = True
+
+        # 2. Repair the 5 legacy rows if they still carry total_fitur=8 instead of used_car.csv values
+        legacy_5 = (
+            db.query(models.Car)
+            .filter(models.Car.id.in_([242, 427, 494, 600, 605]), models.Car.total_fitur == 8)
+            .all()
+        )
+        if legacy_5:
+            csv_fixes = {
+                242: (2, ["auto retract mirror", "electric parking brake"]),
+                427: (0, []),
+                494: (1, ["auto retract mirror"]),
+                600: (2, ["auto retract mirror", "keyless push start"]),
+                605: (1, ["auto retract mirror"]),
+            }
+            feat_by_code = {f.kode.strip(): f.id for f in db.query(models.Feature).all()}
+            for c_obj in legacy_5:
+                tf, codes = csv_fixes[c_obj.id]
+                c_obj.total_fitur = tf
+                db.query(models.CarFeature).filter(models.CarFeature.car_id == c_obj.id).delete(synchronize_session=False)
+                for code in codes:
+                    if code in feat_by_code:
+                        db.add(models.CarFeature(car_id=c_obj.id, feature_id=feat_by_code[code]))
+            changed = True
+
+        # 3. Ensure dual-model K-Means + K-Medoids FasterPAM metrics are present in ml_metrik
+        dual_metrics = [
+            ("davies_bouldin", 1.1081, "Davies-Bouldin Index K-Means (K=3, 609 unit)"),
+            ("calinski_harabasz", 283.96, "Calinski-Harabasz Index K-Means (K=3, 609 unit)"),
+            ("kmedoids_silhouette", 0.3028, "Silhouette Score K-Medoids FasterPAM (K=3, 609 unit)"),
+            ("kmedoids_davies_bouldin", 1.1104, "Davies-Bouldin Index K-Medoids FasterPAM (K=3, 609 unit)"),
+            ("kmedoids_calinski_harabasz", 277.34, "Calinski-Harabasz Index K-Medoids FasterPAM (K=3, 609 unit)"),
+            ("ari_kmeans_vs_kmedoids", 0.8167, "Adjusted Rand Index K-Means vs K-Medoids FasterPAM (K=3)"),
+            ("konsensus_kmeans_kmedoids_persen", 93.27, "Persentase kesepakatan segmen K-Means vs K-Medoids (K=3)"),
+        ]
+        existing_keys = {m.kunci for m in db.query(models.MLMetrik).all()}
+        for kunci, nilai, ket in dual_metrics:
+            if kunci not in existing_keys:
+                db.add(models.MLMetrik(kunci=kunci, nilai=nilai, keterangan=ket))
+                changed = True
+
+        if changed:
+            db.commit()
+            logger.info("Sinkronisasi dataset 609 unit & metrik dual-model (K-Means + K-Medoids) selesai.")
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Sinkronisasi metrik dual-model dilewati: %s", exc)
+    finally:
+        db.close()
+
+
 def init_database(target_engine=None) -> dict:
     """
     Full startup DB initialization sequence:
@@ -295,7 +380,8 @@ def init_database(target_engine=None) -> dict:
     2. Create schema tables (including media_assets).
     3. Ensure optional identity columns on users table.
     4. Idempotent 1-time bootstrap from cekgarasi.db when remote DB is empty.
-    5. Ensure demo accounts and bcrypt hashes are valid.
+    5. Align legacy 610-row anomaly & dual-model metrics if needed.
+    6. Ensure demo accounts and bcrypt hashes are valid.
     """
     from . import models
     from .bootstrap_mysql import bootstrap_from_sqlite_if_empty
@@ -316,5 +402,6 @@ def init_database(target_engine=None) -> dict:
     if summary["dialect"] != "sqlite":
         bootstrap_from_sqlite_if_empty(eng)
 
+    ensure_clean_dataset_and_metrics_synced(eng)
     ensure_auth_users_synced(eng)
     return summary

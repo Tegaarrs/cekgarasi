@@ -211,7 +211,7 @@ export function PreferensiPage() {
         <div className="relative z-10 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
           <div className="flex items-center gap-2">
             <Database className="h-4 w-4 text-blue-400" />
-            <span className="font-semibold text-white">3 Kategori Pasar • 610 Data Mobil Terverifikasi</span>
+            <span className="font-semibold text-white">3 Kategori Pasar • 609 Data Mobil Terverifikasi</span>
           </div>
           <div className="font-mono text-[11px] text-blue-300">
             KATALOG TERVERIFIKASI
@@ -265,7 +265,7 @@ export function PreferensiPage() {
                   Rentang Anggaran (Budget)
                 </label>
                 <span className="font-display text-base font-extrabold text-blue-600 dark:text-blue-400 tracking-tight">
-                  Rp {budgetMin} Juta — Rp {budgetMax} Juta
+                  Rp {budgetMin} Juta - Rp {budgetMax} Juta
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -415,7 +415,7 @@ export function PreferensiPage() {
               <span className="font-extrabold text-blue-600 dark:text-blue-400">
                 {predictedSegment.unitCount} unit mobil
               </span>{' '}
-              ({predictedSegment.sharePercent}% dari dataset 610 mobil) yang siap ditelusuri.
+              ({predictedSegment.sharePercent}% dari dataset 609 mobil) yang siap ditelusuri.
             </p>
           </div>
 

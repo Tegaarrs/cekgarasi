@@ -304,7 +304,7 @@ export function CariPage() {
                 Katalog Mobil Bekas Pilihan
               </h1>
               <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 max-w-2xl leading-relaxed">
-                Telusuri 610 unit mobil bekas terverifikasi dengan panduan kategori pasar, perbandingan harga wajar, dan spesifikasi lengkap.
+                Telusuri 609 unit mobil bekas terverifikasi dengan panduan kategori pasar, perbandingan harga wajar, dan spesifikasi lengkap.
               </p>
             </div>
             {data && (

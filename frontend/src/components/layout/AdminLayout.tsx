@@ -40,9 +40,9 @@ export function AdminLayout() {
   }
 
   const navItems = [
-    { to: '/admin/bi', icon: BarChart3, label: 'Dashboard BI K-Means' },
+    { to: '/admin/bi', icon: BarChart3, label: 'Dashboard BI Segmen' },
     { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Ringkasan KPI' },
-    { to: '/admin/segmentasi', icon: PieChart, label: 'Evaluasi K-Means' },
+    { to: '/admin/segmentasi', icon: PieChart, label: 'K-Means & K-Medoids' },
     { to: '/admin/metodologi', icon: BookOpen, label: 'Metodologi & Algoritma' },
     { to: '/admin/inventori', icon: Car, label: 'Manajemen Inventori' },
     { to: '/admin/leads', icon: Users, label: 'Leads & Test Drive' },

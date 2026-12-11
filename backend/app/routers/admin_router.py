@@ -78,7 +78,14 @@ def get_admin_summary(admin: models.User = Depends(auth.get_current_admin), db: 
 
     total_brands = db.query(models.Brand).count()
     db_metrics = {m.kunci: float(m.nilai) for m in db.query(models.MLMetrik).all()}
-    db_index_val = db_metrics.get("davies_bouldin", 0.762)
+    db_index_val = db_metrics.get("davies_bouldin", 1.1081)
+    chi_val = db_metrics.get("calinski_harabasz", 283.96)
+    kmed_sil_val = db_metrics.get("kmedoids_silhouette", 0.3028)
+    kmed_dbi_val = db_metrics.get("kmedoids_davies_bouldin", 1.1104)
+    kmed_chi_val = db_metrics.get("kmedoids_calinski_harabasz", 277.34)
+    ari_km_kmed_val = db_metrics.get("ari_kmeans_vs_kmedoids", 0.8167)
+    konsensus_val = db_metrics.get("konsensus_kmeans_kmedoids_persen", 93.27)
+    medoids_map = ml_service.medoid_cars_info(db)
 
     # Segment objects
     segments_db = db.query(models.Segment).all()
@@ -160,8 +167,15 @@ def get_admin_summary(admin: models.User = Depends(auth.get_current_admin), db: 
             "total_test_drive": total_test_drives,
             "leads_menunggu": leads_menunggu,
             "silhouette_score": silhouette_prod,
-            "davies_bouldin_index": db_index_val
+            "davies_bouldin_index": db_index_val,
+            "calinski_harabasz_index": chi_val,
+            "kmedoids_silhouette_score": kmed_sil_val,
+            "kmedoids_davies_bouldin_index": kmed_dbi_val,
+            "kmedoids_calinski_harabasz_index": kmed_chi_val,
+            "ari_kmeans_kmedoids": ari_km_kmed_val,
+            "konsensus_kmeans_kmedoids_persen": konsensus_val,
         },
+        "medoids": [medoids_map[k] for k in sorted(medoids_map)],
         "segmen": segmen_list,
         "segmen_stats": seg_stats,
         "scatter": scatter_points,
@@ -203,28 +217,52 @@ def get_scatter_data(admin: models.User = Depends(auth.get_current_admin), db: S
 def get_ml_evaluation(admin: models.User = Depends(auth.get_current_admin), db: Session = Depends(get_db)):
     eval_rows = db.query(models.MLEvaluasiK).order_by(models.MLEvaluasiK.k.asc()).all()
     metrics = db.query(models.MLMetrik).all()
+    cached = ml_service.load_cached_evaluation()
+    kurva_by_k = {int(item["k"]): item for item in cached.get("kurva_k", [])}
+    medoids_map = ml_service.medoid_cars_info(db)
 
-    # Fallback default values for K=2..6 if db doesn't have DB/CH columns
-    db_metrics = {2: 0.85, 3: 0.762, 4: 0.79, 5: 0.84, 6: 0.91}
-    ch_metrics = {2: 380.2, 3: 432.1, 4: 410.5, 5: 390.0, 6: 375.4}
+    evaluasi_k_list = []
+    for r in eval_rows:
+        ck = kurva_by_k.get(int(r.k), {})
+        evaluasi_k_list.append({
+            "k": r.k,
+            "inertia": round(float(ck.get("inertia", r.inertia)), 2),
+            "silhouette": round(float(ck.get("silhouette", r.silhouette)), 4),
+            "davies_bouldin": round(float(ck.get("davies_bouldin", 1.1081)), 4),
+            "calinski_harabasz": round(float(ck.get("calinski_harabasz", 283.96)), 2),
+            "km_time_ms": round(float(ck.get("km_time_ms", 0.0)), 2),
+            "kmed_loss": round(float(ck.get("kmed_loss", 0.0)), 2),
+            "kmed_silhouette": round(float(ck.get("kmed_silhouette", 0.3028)), 4),
+            "kmed_davies_bouldin": round(float(ck.get("kmed_davies_bouldin", 1.1104)), 4),
+            "kmed_calinski_harabasz": round(float(ck.get("kmed_calinski_harabasz", 277.34)), 2),
+            "kmed_time_ms": round(float(ck.get("kmed_time_ms", 0.0)), 2),
+            "ari_km_vs_kmed": round(float(ck.get("ari_km_vs_kmed", 0.8167)), 4),
+            "is_production": bool(r.is_production),
+            "sumber": r.sumber,
+        })
+
+    kmed_prod = cached.get("kmedoids_produksi", {}).copy()
+    if medoids_map:
+        kmed_prod["medoids"] = [medoids_map[k] for k in sorted(medoids_map)]
 
     return {
-        "evaluasi_k": [{
-            "k": r.k,
-            "inertia": round(float(r.inertia), 2),
-            "silhouette": round(float(r.silhouette), 4),
-            "davies_bouldin": db_metrics.get(r.k, 0.762),
-            "calinski_harabasz": ch_metrics.get(r.k, 432.1),
-            "is_production": bool(r.is_production),
-            "sumber": r.sumber
-        } for r in eval_rows],
+        "evaluasi_k": evaluasi_k_list,
+        "kurva_lengkap": cached.get("kurva_k", evaluasi_k_list),
         "k_terpilih": 3,
-        "alasan_k3": "K=3 dipilih sebagai model produksi terbaik karena memberikan nilai Silhouette Score optimal dengan 3 klaster yang memiliki interpretasi bisnis paling jelas di pasar Indonesia.",
+        "alasan_k3": (
+            "K=3 dipilih sebagai model produksi optimal karena pada K=3 kedua algoritma (K-Means dan K-Medoids FasterPAM) "
+            "mencapai nilai Calinski-Harabasz Index tertinggi (283,96 dan 277,34) sekaligus tingkat kesepakatan partisi tertinggi "
+            "(ARI = 0,8167 dengan konsensus 93,27% pada 609 mobil bekas), membentuk 3 segmen pasar yang seimbang dan jelas."
+        ),
+        "produksi": cached.get("produksi", {}),
+        "kmedoids_produksi": kmed_prod,
+        "profil_kmeans": cached.get("profil", []),
+        "eda": cached.get("eda", {}),
         "metrik_validasi": [{
             "kunci": m.kunci,
             "nilai": round(float(m.nilai), 4),
-            "keterangan": m.keterangan
-        } for m in metrics]
+            "keterangan": m.keterangan,
+        } for m in metrics],
     }
 
 
@@ -254,7 +292,7 @@ def run_scenario_test(
         raise HTTPException(status_code=400, detail="Skenario harus salah satu dari: produksi, A, B.")
 
     result = ml_service.uji_skenario(payload.skenario, payload.k, db)
-    return {k: v for k, v in result.items() if k != "_labels"}
+    return {k: v for k, v in result.items() if k not in ("_labels", "_kmed_labels")}
 
 
 @router.get("/uji-skenario/ringkasan")
@@ -290,12 +328,14 @@ def predict_segment(
     admin: models.User = Depends(auth.get_current_admin),
     db: Session = Depends(get_db)
 ):
-    pred_klaster = ml_service.prediksi_segmen(
+    dual = ml_service.prediksi_dual_model(
         payload.tahun,
         payload.jarak_tempuh_ribu_km,
         payload.harga_rp,
-        payload.total_fitur
+        payload.total_fitur,
+        db=db,
     )
+    pred_klaster = dual["kmeans"]["klaster"]
     seg = db.query(models.Segment).filter(models.Segment.id == pred_klaster).first()
     posisi = ml_service.posisi_harga(db, pred_klaster, payload.harga_rp)
 
@@ -305,7 +345,9 @@ def predict_segment(
         "nama_pendek": seg.nama_pendek if seg else "",
         "warna_hex": seg.warna_hex if seg else "#2557D6",
         "deskripsi": seg.deskripsi if seg else "",
-        "posisi_harga": posisi
+        "posisi_harga": posisi,
+        "kmedoids": dual["kmedoids"],
+        "konsensus": dual["konsensus"],
     }
 
 

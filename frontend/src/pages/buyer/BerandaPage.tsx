@@ -49,6 +49,8 @@ export function BerandaPage() {
   const [activeMlPopover, setActiveMlPopover] = useState(false);
   const [showGuestSheet, setShowGuestSheet] = useState(false);
 
+  const totalUnits = segments.reduce((sum, s) => sum + (s.count || 0), 0) || 609;
+
   // Load segment summary and recommendations
   useEffect(() => {
     // 1. Segmen
@@ -286,11 +288,11 @@ export function BerandaPage() {
               <div className="rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#16161F]/90 p-3 sm:p-4 shadow-[0_4px_20px_rgba(15,23,42,0.04)] flex items-center gap-3 hover:border-blue-400/50 hover:shadow-md transition-all">
                 <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-blue-50 dark:bg-blue-500/15 border border-blue-200/80 dark:border-blue-500/30 flex items-center justify-center text-blue-700 dark:text-blue-400 flex-shrink-0">
                   <span className="font-extrabold text-sm sm:text-base">
-                    <AnimatedNumber value={610} />
+                    <AnimatedNumber value={totalUnits} />
                   </span>
                 </div>
                 <div className="min-w-0">
-                  <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">610 Unit Mobil</h4>
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">{totalUnits} Unit Mobil</h4>
                   <p className="text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400 truncate">Database Terverifikasi</p>
                 </div>
               </div>
@@ -336,13 +338,13 @@ export function BerandaPage() {
         <div className="border-b border-[#C7D1DE] dark:border-white/10 bg-[#DCE3EC] dark:bg-[#0B0B0F] py-3 sm:py-3.5 overflow-hidden select-none transition-colors duration-200">
           <div className="velox-marquee-track text-xs tracking-wider text-slate-600 dark:text-zinc-400 font-semibold">
             <span className="mx-6 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-600"></span>CekGarasi</span>
-            <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-600"></span>610 Unit Mobil</span>
+            <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-600"></span>{totalUnits} Unit Mobil</span>
             <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-600"></span>Harga Pasaran Terverifikasi</span>
             <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Analisis Posisi Harga Wajar</span>
             <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>21 Merek Terdaftar</span>
             <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-600"></span>Transparansi Spesifikasi</span>
             <span className="mx-6 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-600"></span>CekGarasi</span>
-            <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-600"></span>610 Unit Mobil</span>
+            <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-600"></span>{totalUnits} Unit Mobil</span>
             <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-600"></span>Harga Pasaran Terverifikasi</span>
             <span className="mx-6 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Analisis Posisi Harga Wajar</span>
           </div>
@@ -594,7 +596,7 @@ export function BerandaPage() {
                 to="/cari"
                 className="group self-start sm:self-auto px-4 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-[10px] inline-flex items-center gap-2 shadow-xs transition-all cursor-pointer hover:-translate-y-0.5 active:scale-95"
               >
-                <span>Jelajahi Semua 610 Unit</span>
+                <span>Jelajahi Semua {totalUnits} Unit</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1.5 transition-transform duration-200" />
               </Link>
             </div>

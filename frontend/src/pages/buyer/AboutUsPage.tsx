@@ -40,7 +40,7 @@ const HUB_LOCATIONS = [
 
 export function AboutUsPage() {
   const shouldReduce = useReducedMotion();
-  const [totalCars, setTotalCars] = useState<number>(610);
+  const [totalCars, setTotalCars] = useState<number>(609);
 
   useEffect(() => {
     apiFetch<LiveStats>('/segmen')

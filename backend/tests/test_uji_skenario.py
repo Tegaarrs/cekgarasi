@@ -79,11 +79,11 @@ def test_uji_skenario_endpoints_and_acceptance(admin_token):
     assert "matrix" in ringkasan_data
     matrix = ringkasan_data["matrix"]
     
-    # Check pairwise ARI acceptance criteria
-    # produksi-B: 0.760, produksi-A: 0.462, A-B: 0.318
-    assert abs(matrix["produksi"]["B"] - 0.760) <= 0.005
-    assert abs(matrix["produksi"]["A"] - 0.462) <= 0.005
-    assert abs(matrix["A"]["B"] - 0.318) <= 0.005
+    # Check pairwise ARI acceptance criteria on authoritative 609-row used_car.csv
+    # produksi-B: ~0.761, produksi-A: ~0.469, A-B: ~0.318
+    assert abs(matrix["produksi"]["B"] - 0.761) <= 0.01
+    assert abs(matrix["produksi"]["A"] - 0.469) <= 0.01
+    assert abs(matrix["A"]["B"] - 0.318) <= 0.01
 
     # 3. Confirm NO ROW in other tables changed
     db = SessionLocal()

@@ -5,7 +5,7 @@ import {
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, ZAxis,
   BarChart, Bar,
 } from 'recharts';
-import { Car, Wallet, Gauge, CalendarClock, Filter, RotateCcw, Lightbulb, AlertTriangle, ExternalLink } from 'lucide-react';
+import { Car, Wallet, Gauge, CalendarClock, Filter, RotateCcw, Lightbulb, AlertTriangle, ExternalLink, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 import { useTheme } from '@/context/ThemeContext';
 
@@ -30,6 +30,28 @@ interface Dashboard {
   ambang_perhatian_persen: number;
   opsi_filter: { merek: string[]; harga_min: number; harga_max: number; tahun_min: number; tahun_max: number };
   segmen: Seg[];
+  dual_model?: {
+    kmeans?: { silhouette?: number; davies_bouldin?: number; calinski_harabasz?: number };
+    kmedoids?: {
+      silhouette: number;
+      davies_bouldin: number;
+      calinski_harabasz: number;
+      ari_vs_kmeans: number;
+      agreement_pct: number;
+    };
+    medoids?: {
+      klaster: number;
+      nama_pendek: string;
+      warna_hex: string;
+      car_id: number;
+      nama_mobil: string;
+      merek: string;
+      tahun: number;
+      jarak_tempuh_ribu_km: number;
+      harga_rp: number;
+      total_fitur: number;
+    }[];
+  };
 }
 
 interface Filter { segmen: string; merek: string; hargaMin: string; hargaMax: string; tahunMin: string; tahunMax: string }
@@ -160,8 +182,8 @@ export function AdminBIPage() {
           Dashboard BI Segmentasi Stok
         </h1>
         <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-300 mt-1.5 max-w-3xl leading-relaxed transition-colors duration-200">
-          Seluruh angka dihitung dari data inventori dan hasil segmentasi K-Means (K=3). Ubah filter untuk
-          memperbarui semua KPI, grafik, dan tabel.
+          Seluruh angka dihitung langsung dari inventori aktif menggunakan segmentasi K-Means (K=3) yang divalidasi silang
+          dengan K-Medoids (FasterPAM). Ubah filter untuk memperbarui semua KPI, grafik, dan tabel secara instan.
         </p>
       </header>
 
@@ -306,6 +328,71 @@ export function AdminBIPage() {
                 </ul>
               </div>
             </section>
+
+            {/* Validasi Silang Dual-Model K-Means & K-Medoids FasterPAM */}
+            {data.dual_model?.kmedoids && (
+              <section className={`${card} p-5 space-y-4`} aria-label="Validasi dual model dan unit medoid">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-base sm:text-lg font-bold text-[#001540] dark:text-white transition-colors duration-200">
+                      <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                      Validasi Silang K-Means &amp; K-Medoids (FasterPAM)
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
+                      Kedua algoritma menyepakati {data.dual_model.kmedoids.agreement_pct.toFixed(2)}% penempatan unit pada K=3
+                      (ARI = {data.dual_model.kmedoids.ari_vs_kmeans.toFixed(4)}), dengan 3 unit medoid nyata sebagai prototipe tiap segmen.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                    <span className="rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-3 py-1.5 text-blue-800 dark:text-blue-200">
+                      Silhouette K-Means: {(data.dual_model.kmeans?.silhouette ?? 0.3061).toFixed(4)}
+                    </span>
+                    <span className="rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-3 py-1.5 text-indigo-800 dark:text-indigo-200">
+                      Silhouette K-Medoids: {data.dual_model.kmedoids.silhouette.toFixed(4)}
+                    </span>
+                  </div>
+                </div>
+
+                {data.dual_model.medoids && data.dual_model.medoids.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {data.dual_model.medoids.map((m) => {
+                      const segCol = resolveSegmentColor(m.warna_hex, isDark);
+                      return (
+                        <div
+                          key={m.klaster}
+                          className="rounded-xl border border-slate-200/80 dark:border-[#2A2A38] bg-slate-50/80 dark:bg-[#14141E] p-3.5 flex flex-col justify-between gap-2.5 transition-colors duration-200"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold uppercase tracking-wider" style={{ color: segCol }}>
+                                Medoid {m.nama_pendek}
+                              </span>
+                              <span className="text-xs font-mono font-semibold text-slate-500 dark:text-slate-400">
+                                ID #{m.car_id}
+                              </span>
+                            </div>
+                            <div className="text-sm font-bold text-[#001540] dark:text-white">
+                              {m.merek ? `${m.merek} ` : ''}{m.nama_mobil}
+                            </div>
+                            <div className="text-xs text-slate-600 dark:text-slate-300">
+                              {rpJt(m.harga_rp)} • {m.tahun} • {m.jarak_tempuh_ribu_km.toFixed(1)} rb km • {m.total_fitur} fitur
+                            </div>
+                          </div>
+                          <Link
+                            to={`/mobil/${m.car_id}?from=admin-bi`}
+                            state={{ from: '/admin/bi', backLabel: 'Kembali ke Dashboard BI Segmen' }}
+                            className="inline-flex items-center justify-between rounded-lg border border-slate-200 dark:border-[#2A2A38] bg-white dark:bg-[#1A1A24] px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          >
+                            <span>Inspeksi Unit Acuan</span>
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </Link>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Scatter */}
             <section className={`${card} p-5`}>
@@ -499,7 +586,7 @@ export function AdminBIPage() {
                         <td className="px-5 py-3.5 font-semibold text-[#001540] dark:text-white transition-colors duration-200">
                           <Link
                             to={`/mobil/${u.id}?from=admin-bi`}
-                            state={{ from: '/admin/bi', backLabel: 'Kembali ke Dashboard BI K-Means' }}
+                            state={{ from: '/admin/bi', backLabel: 'Kembali ke Dashboard BI Segmen' }}
                             className="hover:text-blue-600 dark:hover:text-blue-400 hover:underline transition-colors"
                           >
                             {u.nama_mobil}
@@ -516,7 +603,7 @@ export function AdminBIPage() {
                         <td className="px-4 py-3.5">
                           <Link
                             to={`/mobil/${u.id}?from=admin-bi`}
-                            state={{ from: '/admin/bi', backLabel: 'Kembali ke Dashboard BI K-Means' }}
+                            state={{ from: '/admin/bi', backLabel: 'Kembali ke Dashboard BI Segmen' }}
                             className="inline-flex items-center justify-center p-1.5 rounded-lg text-blue-600 hover:text-blue-800 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-500/15 transition-colors duration-200"
                             aria-label={`Lihat detail ${u.nama_mobil}`}
                           >

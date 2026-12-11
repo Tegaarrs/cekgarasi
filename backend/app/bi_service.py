@@ -97,10 +97,24 @@ def analisis_mobil(db: Session, car_id: int) -> Optional[Dict[str, Any]]:
     selisih_pct = (float(r["harga"]) - median) / median * 100.0
     verdict = "Murah" if selisih_pct < AMBANG_MURAH else "Mahal" if selisih_pct > AMBANG_MAHAL else "Wajar"
 
-    # 2) Kedekatan dengan centroid: persentil anggota segmen yang lebih jauh dari unit ini
+    # 2) Kedekatan dengan centroid (K-Means) & medoid nyata (K-Medoids FasterPAM)
     d = float(r["jarak_centroid"])
     jarak_peers = peers["jarak_centroid"].to_numpy()
     kecocokan = float((jarak_peers >= d).mean() * 100.0) if len(jarak_peers) else 0.0
+
+    # K-Medoids FasterPAM validation & real Medoid car reference
+    z_self = (np.array([r["tahun"], r["km"], r["harga"], r["fitur"]], float) - ml_service.MEAN) / ml_service.SCALE
+    kmed_dists = np.linalg.norm(ml_service.MEDOID_CENTERS_Z - z_self, axis=1)
+    k_kmed = int(kmed_dists.argmin())
+    d_kmed = float(kmed_dists[k_kmed])
+
+    Z_peers = (peers[["tahun", "km", "harga", "fitur"]].to_numpy(float) - ml_service.MEAN) / ml_service.SCALE
+    peer_kmed_dists = np.linalg.norm(Z_peers - ml_service.MEDOID_CENTERS_Z[k], axis=1) if len(peers) else np.array([])
+    kecocokan_medoid = float((peer_kmed_dists >= float(kmed_dists[k])).mean() * 100.0) if len(peer_kmed_dists) else 0.0
+
+    medoids_map = ml_service.medoid_cars_info(db)
+    medoid_segmen_ini = medoids_map.get(k)
+    medoid_terdekat = medoids_map.get(k_kmed)
 
     # 3) Mobil serupa (jarak z-score terdekat, segmen sama, 4 variabel)
     Z_all = (df[["tahun", "km", "harga", "fitur"]].to_numpy(float) - ml_service.MEAN) / ml_service.SCALE
@@ -142,10 +156,24 @@ def analisis_mobil(db: Session, car_id: int) -> Optional[Dict[str, Any]]:
             "jarak_rata_segmen": round(float(jarak_peers.mean()), 3) if len(jarak_peers) else None,
             "kecocokan_persen": round(kecocokan, 1),
             "penjelasan": (
-                "Jarak Euclidean unit ke pusat segmen (centroid) pada data yang sudah distandarkan "
-                "(tahun, odometer, harga, fitur). Tingkat kecocokan = persentase unit lain di segmen yang sama "
-                "yang posisinya lebih jauh dari pusat daripada unit ini; 100% berarti tepat di pusat segmen."
+                "Jarak Euclidean unit ke pusat segmen (centroid K-Means) pada data yang sudah distandarkan "
+                "(tahun, odometer, harga, fitur). Tingkat kecocokan menunjukkan persentase unit lain di segmen yang sama "
+                "yang posisinya lebih jauh dari pusat daripada unit ini."
             ),
+        },
+        "dual_model": {
+            "konsensus": bool(k == k_kmed),
+            "klaster_kmeans": k,
+            "nama_kmeans": meta.get(k, {}).get("nama_pendek", f"K{k}"),
+            "klaster_kmedoids": k_kmed,
+            "nama_kmedoids": meta.get(k_kmed, {}).get("nama_pendek", f"K{k_kmed}"),
+            "warna_kmedoids": meta.get(k_kmed, {}).get("warna_hex", "#2557D6"),
+            "jarak_medoid": round(d_kmed, 3),
+            "kecocokan_medoid_persen": round(kecocokan_medoid, 1),
+            "ari_dataset_k3": float(ml_service.KMEDOIDS_ARTIFACT.get("ari_vs_kmeans_k3", 0.8167)),
+            "konsensus_dataset_persen": float(ml_service.KMEDOIDS_ARTIFACT.get("agreement_pct_k3", 93.27)),
+            "medoid_segmen": medoid_segmen_ini,
+            "medoid_terdekat": medoid_terdekat,
         },
         "mobil_serupa": serupa,
     }
@@ -279,6 +307,9 @@ def dashboard(
             })
     perhatian.sort(key=lambda x: (x["catatan"] != "Odometer tidak wajar", -abs(x["selisih_persen"])))
 
+    medoids_map = ml_service.medoid_cars_info(db)
+    cached_eval = ml_service.load_cached_evaluation()
+
     return {
         "kosong": total == 0,
         "kpi": kpi,
@@ -292,6 +323,17 @@ def dashboard(
         "ambang_perhatian_persen": ambang_perhatian,
         "opsi_filter": opsi_filter(full),
         "segmen": [meta[k] for k in sorted(meta)],
+        "dual_model": {
+            "kmeans": cached_eval.get("produksi", {}),
+            "kmedoids": {
+                "silhouette": float(ml_service.KMEDOIDS_ARTIFACT.get("silhouette_k3", 0.3028)),
+                "davies_bouldin": float(ml_service.KMEDOIDS_ARTIFACT.get("davies_bouldin_k3", 1.1104)),
+                "calinski_harabasz": float(ml_service.KMEDOIDS_ARTIFACT.get("calinski_harabasz_k3", 277.34)),
+                "ari_vs_kmeans": float(ml_service.KMEDOIDS_ARTIFACT.get("ari_vs_kmeans_k3", 0.8167)),
+                "agreement_pct": float(ml_service.KMEDOIDS_ARTIFACT.get("agreement_pct_k3", 93.27)),
+            },
+            "medoids": [medoids_map[k] for k in sorted(medoids_map)],
+        },
     }
 
 

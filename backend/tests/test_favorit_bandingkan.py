@@ -27,17 +27,40 @@ def buyer_token():
     return res.json()["access_token"]
 
 
+@pytest.fixture(scope="module", autouse=True)
+def cleanup_test_favorites():
+    yield
+    db = SessionLocal()
+    try:
+        test_users = db.query(models.User).filter(
+            models.User.email.in_([
+                "buyer@cekgarasi.test",
+                "siti.rahmawati@gmail.com",
+                "siti.rahma@yahoo.com",
+            ])
+        ).all()
+        uids = [u.id for u in test_users]
+        if uids:
+            db.query(models.Favorite).filter(models.Favorite.user_id.in_(uids)).delete(synchronize_session=False)
+            db.commit()
+    finally:
+        db.close()
+
+
 @pytest.fixture
 def another_buyer_token():
-    res = client.post("/api/auth/login", json={
-        "email": "siti.rahmawati@gmail.com",
-        "password": "password123"
-    })
-    if res.status_code != 200:
-        res = client.post("/api/auth/masuk", json={
-            "email": "siti.rahmawati@gmail.com",
+    for candidate_email in ("siti.rahmawati@gmail.com", "siti.rahma@yahoo.com"):
+        res = client.post("/api/auth/login", json={
+            "email": candidate_email,
             "password": "password123"
         })
+        if res.status_code != 200:
+            res = client.post("/api/auth/masuk", json={
+                "email": candidate_email,
+                "password": "password123"
+            })
+        if res.status_code == 200:
+            return res.json()["access_token"]
     assert res.status_code == 200, res.text
     return res.json()["access_token"]
 
