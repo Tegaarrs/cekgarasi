@@ -318,7 +318,8 @@ def test_scenario_comparison_admin(
         jarak_tempuh_ribu_km=payload.jarak_tempuh_ribu_km,
         total_fitur=float(payload.total_fitur),
         tipe_bodi=payload.tipe_bodi,
-        db=db
+        db=db,
+        prioritaskan_harga=payload.prioritaskan_harga,
     )
 
 

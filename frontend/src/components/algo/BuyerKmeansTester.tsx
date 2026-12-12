@@ -27,6 +27,20 @@ interface PredictionResponse {
     deskripsi: string;
     fitur?: string[];
   };
+  kmedoids_produksi?: {
+    klaster: number;
+    nama_pendek: string;
+    medoid_acuan?: {
+      car_id: number;
+      merek: string;
+      nama_mobil: string;
+      tahun: number;
+      harga_rp: number;
+    } | null;
+  };
+  evaluasi?: {
+    konsensus_km_kmed?: boolean;
+  };
 }
 
 export function BuyerKmeansTester({
@@ -38,12 +52,12 @@ export function BuyerKmeansTester({
   const [harga, setHarga] = useState<number>(180000000);
   const [tahun, setTahun] = useState<number>(2020);
   const [km, setKm] = useState<number>(40);
-  const [fiturCount, setFiturCount] = useState<number>(3);
+  const [fiturCount, setFiturCount] = useState<number>(1);
 
   const [result, setResult] = useState<PredictionResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
 
-  // Debounced real-time prediction
+  // Debounced real-time prediction (prioritizing Estimasi Harga for buyer budget search)
   useEffect(() => {
     const timer = setTimeout(() => {
       setLoading(true);
@@ -55,6 +69,7 @@ export function BuyerKmeansTester({
           jarak_tempuh_ribu_km: km,
           total_fitur: fiturCount,
           tipe_bodi: 'MPV',
+          prioritaskan_harga: true,
         }),
       })
         .then((res) => {
@@ -73,7 +88,7 @@ export function BuyerKmeansTester({
     setHarga(180000000);
     setTahun(2020);
     setKm(40);
-    setFiturCount(3);
+    setFiturCount(1);
   };
 
   const currentCluster = result?.produksi;
@@ -145,10 +160,13 @@ export function BuyerKmeansTester({
           
           {/* 1. Harga OTR */}
           <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm">
-            <div className="flex justify-between items-center mb-2">
-              <span className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100">
+            <div className="flex justify-between items-center mb-2 gap-2">
+              <span className="flex flex-wrap items-center gap-2 text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100">
                 <DollarSign className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>Estimasi Harga</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                  Prioritas Utama
+                </span>
               </span>
               <span className="font-mono text-blue-700 dark:text-blue-400 font-black text-base sm:text-lg">
                 Rp {(harga / 1000000).toLocaleString('id-ID')} Juta
@@ -304,8 +322,23 @@ export function BuyerKmeansTester({
                     <span>Rekomendasi Showroom CekGarasi:</span>
                   </div>
                   <p className="text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                    Berdasarkan perbandingan ratusan stok unit di pasar, kombinasi budget <strong className="font-black text-slate-900 dark:text-white">Rp {(harga/1000000).toLocaleString('id-ID')} Jt</strong>, tahun <strong className="font-black text-slate-900 dark:text-white">{tahun}</strong>, dan jarak tempuh <strong className="font-black text-slate-900 dark:text-white">{km} rb km</strong> sangat ideal untuk kelas <strong className="font-black text-blue-600 dark:text-blue-400">{currentCluster.nama_pendek?.replace(/komuter/gi, 'Praktis')}</strong> yang paling menguntungkan untuk kebutuhan Anda.
+                    Berdasarkan perbandingan ratusan stok unit dengan prioritas utama pada budget <strong className="font-black text-slate-900 dark:text-white">Rp {(harga/1000000).toLocaleString('id-ID')} Jt</strong>, tahun <strong className="font-black text-slate-900 dark:text-white">{tahun}</strong>, dan jarak tempuh <strong className="font-black text-slate-900 dark:text-white">{km} rb km</strong>, kelas paling sesuai adalah <strong className="font-black text-blue-600 dark:text-blue-400">{currentCluster.nama_pendek?.replace(/komuter/gi, 'Praktis')}</strong>.
                   </p>
+                  {result?.kmedoids_produksi?.medoid_acuan && (
+                    <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/70 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-1.5">
+                      <span>
+                        Acuan K-Medoids:{' '}
+                        <strong className="text-slate-900 dark:text-white">
+                          {result.kmedoids_produksi.medoid_acuan.merek} {result.kmedoids_produksi.medoid_acuan.nama_mobil} ({result.kmedoids_produksi.medoid_acuan.tahun})
+                        </strong>
+                      </span>
+                      {result.evaluasi?.konsensus_km_kmed && (
+                        <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                          K-Means &amp; K-Medoids Sepakat
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (

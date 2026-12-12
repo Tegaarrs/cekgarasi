@@ -439,6 +439,7 @@ class UjiKomparasiSkenarioRequest(BaseModel):
     jarak_tempuh_ribu_km: float = Field(..., ge=0)
     total_fitur: int = Field(default=3, ge=0, le=20)
     tipe_bodi: str = Field(default="MPV")
+    prioritaskan_harga: bool = Field(default=False)
 
 
 class FavoriteIn(BaseModel):

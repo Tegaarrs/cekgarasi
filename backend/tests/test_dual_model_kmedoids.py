@@ -125,3 +125,41 @@ def test_admin_dual_model_endpoints_and_simulator(admin_headers):
     assert "kmedoids_produksi" in sim_json
     assert sim_json["evaluasi"]["konsensus_km_kmed"] is True
     assert sim_json["kmedoids_produksi"]["medoid_acuan"]["car_id"] == 206
+
+
+def test_buyer_budget_finder_prioritizes_price():
+    """Budget < 100 Jt with year 2024 and untouched km=40/fitur=3 (or even fitur=11) must NOT predict Premium."""
+    for fitur_val in (1, 3, 11):
+        res = client.post(
+            "/api/uji-komparasi-skenario",
+            json={
+                "harga_rp": 90_000_000,
+                "tahun": 2024,
+                "jarak_tempuh_ribu_km": 40,
+                "total_fitur": fitur_val,
+                "tipe_bodi": "MPV",
+                "prioritaskan_harga": True,
+            },
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["produksi"]["klaster"] == 1
+        assert body["kmedoids_produksi"]["klaster"] == 1
+        assert body["evaluasi"]["konsensus_km_kmed"] is True
+
+    # Low budget + older year + high mileage -> Ekonomis (2)
+    res_eko = client.post(
+        "/api/uji-komparasi-skenario",
+        json={
+            "harga_rp": 90_000_000,
+            "tahun": 2015,
+            "jarak_tempuh_ribu_km": 110,
+            "total_fitur": 1,
+            "tipe_bodi": "MPV",
+            "prioritaskan_harga": True,
+        },
+    )
+    assert res_eko.status_code == 200, res_eko.text
+    assert res_eko.json()["produksi"]["klaster"] == 2
+    assert res_eko.json()["kmedoids_produksi"]["klaster"] == 2
+

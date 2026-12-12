@@ -212,11 +212,21 @@ def prediksi_dual_model(
     harga_rp: float,
     total_fitur: float,
     db: Optional[Session] = None,
+    prioritaskan_harga: bool = False,
 ) -> Dict[str, Any]:
     """Compare K-Means (nearest centroid) vs K-Medoids FasterPAM (nearest real medoid unit) for any car profile."""
     z_val = _z([tahun, km_ribu, harga_rp, total_fitur])
-    km_dists = np.linalg.norm(CENTERS - z_val, axis=1)
-    kmed_dists = np.linalg.norm(MEDOID_CENTERS_Z - z_val, axis=1)
+    if prioritaskan_harga:
+        # Buyer budget-finder mode: prioritize Estimasi Harga (index 2) over tahun, km, and fitur
+        # and clamp out-of-distribution fitur z-scores so budget remains the primary driver.
+        z_eff = z_val.copy()
+        z_eff[3] = float(np.clip(z_eff[3], -2.5, 3.0))
+        sqrt_w = np.sqrt(np.array([0.8, 0.7, 5.5, 0.35], dtype=float))
+        km_dists = np.linalg.norm((CENTERS - z_eff) * sqrt_w, axis=1)
+        kmed_dists = np.linalg.norm((MEDOID_CENTERS_Z - z_eff) * sqrt_w, axis=1)
+    else:
+        km_dists = np.linalg.norm(CENTERS - z_val, axis=1)
+        kmed_dists = np.linalg.norm(MEDOID_CENTERS_Z - z_val, axis=1)
 
     klaster_km = int(km_dists.argmin())
     klaster_kmed = int(kmed_dists.argmin())
@@ -909,6 +919,7 @@ def prediksi_komparasi_skenario(
     total_fitur: float,
     tipe_bodi: str,
     db: Session,
+    prioritaskan_harga: bool = False,
 ) -> dict:
     """
     Juxtaposes K-Means & K-Medoids (FasterPAM) + feature subset scenarios:
@@ -918,7 +929,14 @@ def prediksi_komparasi_skenario(
     - Skenario B: [harga_rp, jarak_tempuh_ribu_km, total_fitur]
     """
     predictors = get_scenario_predictors(db)
-    dual = prediksi_dual_model(tahun, jarak_tempuh_ribu_km, harga_rp, total_fitur, db=db)
+    dual = prediksi_dual_model(
+        tahun,
+        jarak_tempuh_ribu_km,
+        harga_rp,
+        total_fitur,
+        db=db,
+        prioritaskan_harga=prioritaskan_harga,
+    )
 
     c_prod = dual["kmeans"]["klaster"]
     c_kmed = dual["kmedoids"]["klaster"]
