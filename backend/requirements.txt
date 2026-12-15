@@ -3,6 +3,7 @@ uvicorn[standard]>=0.28.0
 sqlalchemy>=2.0.28
 alembic>=1.13.1
 pymysql>=1.1.0
+psycopg2-binary>=2.9.9
 cryptography>=42.0.5
 pandas>=2.2.0
 numpy>=1.26.0

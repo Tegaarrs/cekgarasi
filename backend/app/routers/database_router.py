@@ -53,6 +53,10 @@ def _is_binary_column(col_meta: Dict[str, Any]) -> bool:
     return any(tok in col_type for tok in ("BLOB", "BINARY", "BYTEA"))
 
 
+def _quote_ident(name: str) -> str:
+    return engine.dialect.identifier_preparer.quote(name)
+
+
 @router.get("/info")
 def get_database_info(db: Session = Depends(get_db)):
     summary = get_safe_db_summary(engine)
@@ -62,7 +66,7 @@ def get_database_info(db: Session = Depends(get_db)):
     total_records = 0
     for tbl in all_table_names:
         try:
-            cnt = db.execute(text(f"SELECT COUNT(*) FROM `{tbl}`")).scalar() or 0
+            cnt = db.execute(text(f"SELECT COUNT(*) FROM {_quote_ident(tbl)}")).scalar() or 0
             total_records += cnt
         except Exception:
             pass
@@ -91,7 +95,7 @@ def list_tables(db: Session = Depends(get_db)):
             continue
 
         try:
-            count = db.execute(text(f"SELECT COUNT(*) FROM `{tbl}`")).scalar() or 0
+            count = db.execute(text(f"SELECT COUNT(*) FROM {_quote_ident(tbl)}")).scalar() or 0
         except Exception:
             count = 0
 
@@ -134,14 +138,20 @@ def get_table_data(
     columns = [col["name"] for col in col_metas]
     searchable_columns = [col["name"] for col in col_metas if not _is_binary_column(col)]
 
-    count_sql = f"SELECT COUNT(*) FROM `{clean_table}`"
+    quoted_table = _quote_ident(clean_table)
+    count_sql = f"SELECT COUNT(*) FROM {quoted_table}"
     params: Dict[str, Any] = {}
 
     keyword = (q or search or "").strip()
-    cast_type = "CHAR" if engine.dialect.name == "mysql" else "TEXT"
+    dialect_name = engine.dialect.name.lower()
+    cast_type = "CHAR" if dialect_name == "mysql" else "TEXT"
+    like_op = "ILIKE" if dialect_name == "postgresql" else "LIKE"
     where_clauses = []
     if keyword and searchable_columns:
-        search_terms = [f"CAST(`{col_name}` AS {cast_type}) LIKE :search_query" for col_name in searchable_columns]
+        search_terms = [
+            f"CAST({_quote_ident(col_name)} AS {cast_type}) {like_op} :search_query"
+            for col_name in searchable_columns
+        ]
         where_clauses.append(f"({' OR '.join(search_terms)})")
         params["search_query"] = f"%{keyword}%"
 
@@ -151,12 +161,12 @@ def get_table_data(
     order_sql = ""
     if sort_by and sort_by in columns:
         direction = "DESC" if str(sort_dir).lower() == "desc" else "ASC"
-        order_sql = f" ORDER BY `{sort_by}` {direction}"
+        order_sql = f" ORDER BY {_quote_ident(sort_by)} {direction}"
     elif "id" in columns:
-        order_sql = " ORDER BY `id` ASC"
+        order_sql = f" ORDER BY {_quote_ident('id')} ASC"
 
     offset = (page - 1) * limit
-    select_sql = f"SELECT * FROM `{clean_table}`{where_sql}{order_sql} LIMIT :limit OFFSET :offset"
+    select_sql = f"SELECT * FROM {quoted_table}{where_sql}{order_sql} LIMIT :limit OFFSET :offset"
     params["limit"] = limit
     params["offset"] = offset
 
@@ -237,7 +247,7 @@ def export_table(
     if clean_table not in inspector.get_table_names():
         raise HTTPException(status_code=404, detail="Tabel tidak ditemukan.")
 
-    result = db.execute(text(f"SELECT * FROM `{clean_table}`"))
+    result = db.execute(text(f"SELECT * FROM {_quote_ident(clean_table)}"))
     rows = [{k: _serialize_cell(v) for k, v in r.items()} for r in result.mappings().fetchall()]
 
     if format == "csv":

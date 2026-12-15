@@ -19,18 +19,38 @@ DEFAULT_SQLITE_URL = f"sqlite:///{SQLITE_PATH}"
 
 
 def normalize_database_url(raw_url: str) -> str:
-    """Normalize Railway / generic MySQL URLs (utf8mb4) and resolve relative SQLite paths safely."""
+    """Normalize PostgreSQL (Supabase/Vercel), MySQL (Railway), and relative SQLite URLs safely."""
     url = (raw_url or "").strip()
     if not url:
         return DEFAULT_SQLITE_URL
 
     lower = url.lower()
-    if lower.startswith("mysql://"):
+    if lower.startswith("postgres://"):
+        url = "postgresql+psycopg2://" + url[len("postgres://"):]
+    elif lower.startswith("postgresql://"):
+        url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+    elif lower.startswith("mysql://"):
         url = "mysql+pymysql://" + url[len("mysql://"):]
     elif lower.startswith("mysql2://"):
         url = "mysql+pymysql://" + url[len("mysql2://"):]
 
-    if url.lower().startswith("mysql+pymysql://"):
+    if url.lower().startswith("postgresql+psycopg2://"):
+        parts = urlsplit(url)
+        query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
+        # Supabase / managed Postgres requires TLS; enforce sslmode=require when omitted
+        host_lower = (parts.hostname or "").lower()
+        if ("supabase" in host_lower or "pooler" in host_lower) and "sslmode" not in {
+            k.lower() for k in query_items
+        }:
+            query_items["sslmode"] = "require"
+        url = urlunsplit((
+            parts.scheme,
+            parts.netloc,
+            parts.path,
+            urlencode(query_items),
+            parts.fragment,
+        ))
+    elif url.lower().startswith("mysql+pymysql://"):
         parts = urlsplit(url)
         query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
         if "charset" not in {k.lower() for k in query_items}:
@@ -59,12 +79,18 @@ def normalize_database_url(raw_url: str) -> str:
 
 
 def resolve_database_url() -> tuple[str, str]:
-    """Resolve DB URL from env vars (prefer Railway MySQL over local SQLite)."""
+    """Resolve DB URL from env vars (prefer PostgreSQL/Supabase or Railway MySQL over local SQLite)."""
     db_url = (os.getenv("DATABASE_URL") or "").strip()
     if db_url and not is_sqlite_url(db_url):
         return normalize_database_url(db_url), "DATABASE_URL"
 
-    for env_key in ("MYSQL_PRIVATE_URL", "MYSQL_URL"):
+    for env_key in (
+        "POSTGRES_URL_NON_POOLING",
+        "POSTGRES_URL",
+        "POSTGRES_PRISMA_URL",
+        "MYSQL_PRIVATE_URL",
+        "MYSQL_URL",
+    ):
         val = (os.getenv(env_key) or "").strip()
         if val:
             return normalize_database_url(val), env_key
@@ -192,6 +218,7 @@ def ensure_user_identity_columns(target_engine=None) -> None:
     if "users" not in inspector.get_table_names():
         return
 
+    dt_type = "TIMESTAMP" if eng.dialect.name.lower() == "postgresql" else "DATETIME"
     existing_cols = {col["name"].lower() for col in inspector.get_columns("users")}
     columns_to_add = [
         ("nama_depan", "VARCHAR(60)"),
@@ -207,9 +234,9 @@ def ensure_user_identity_columns(target_engine=None) -> None:
         ("slip_gaji_filename", "VARCHAR(190)"),
         ("auth_provider", "VARCHAR(30)"),
         ("otp_terakhir", "VARCHAR(10)"),
-        ("otp_expires_at", "DATETIME"),
-        ("terakhir_login_at", "DATETIME"),
-        ("terakhir_reset_at", "DATETIME"),
+        ("otp_expires_at", dt_type),
+        ("terakhir_login_at", dt_type),
+        ("terakhir_reset_at", dt_type),
         ("password_terdaftar", "VARCHAR(120)"),
     ]
     for col_name, col_type in columns_to_add:

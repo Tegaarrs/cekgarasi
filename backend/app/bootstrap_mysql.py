@@ -240,7 +240,8 @@ def bootstrap_from_sqlite_if_empty(
                     copied_counts[table_name] = 0
                     continue
 
-                already_rows = target_db.execute(text(f"SELECT COUNT(*) FROM `{table_name}`")).scalar() or 0
+                quoted_tbl = eng.dialect.identifier_preparer.quote(table_name)
+                already_rows = target_db.execute(text(f"SELECT COUNT(*) FROM {quoted_tbl}")).scalar() or 0
                 if already_rows > 0:
                     logger.info("Tabel '%s' sudah memiliki %d baris, dilewati.", table_name, already_rows)
                     if table_name == "segments":
@@ -301,6 +302,19 @@ def bootstrap_from_sqlite_if_empty(
             )
             total_media = target_db.query(models.MediaAsset).count()
             copied_counts["media_assets"] = total_media
+
+            if dialect == "postgresql":
+                for model_cls in BOOTSTRAP_MODELS + [models.MediaAsset]:
+                    tbl = model_cls.__table__
+                    if "id" in tbl.c and tbl.c["id"].autoincrement is not False:
+                        tname = tbl.name
+                        target_db.execute(
+                            text(
+                                f"SELECT setval(pg_get_serial_sequence('{tname}', 'id'), "
+                                f"COALESCE((SELECT MAX(id) FROM \"{tname}\"), 1), "
+                                f"(SELECT COUNT(*) > 0 FROM \"{tname}\"))"
+                            )
+                        )
 
             target_db.commit()
             logger.info(
