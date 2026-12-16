@@ -163,3 +163,21 @@ def test_buyer_budget_finder_prioritizes_price():
     assert res_eko.json()["produksi"]["klaster"] == 2
     assert res_eko.json()["kmedoids_produksi"]["klaster"] == 2
 
+    # Sweeping ONLY price at balanced defaults (tahun=2018, km=60, fitur=1) must reach all 3 segments
+    seen_clusters = set()
+    for price_rp in (90_000_000, 165_000_000, 260_000_000):
+        r = client.post(
+            "/api/uji-komparasi-skenario",
+            json={
+                "harga_rp": price_rp,
+                "tahun": 2018,
+                "jarak_tempuh_ribu_km": 60,
+                "total_fitur": 1,
+                "tipe_bodi": "MPV",
+                "prioritaskan_harga": True,
+            },
+        )
+        assert r.status_code == 200, r.text
+        seen_clusters.add(r.json()["produksi"]["klaster"])
+    assert seen_clusters == {0, 1, 2}
+

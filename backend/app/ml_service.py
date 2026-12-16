@@ -217,13 +217,22 @@ def prediksi_dual_model(
     """Compare K-Means (nearest centroid) vs K-Medoids FasterPAM (nearest real medoid unit) for any car profile."""
     z_val = _z([tahun, km_ribu, harga_rp, total_fitur])
     if prioritaskan_harga:
-        # Buyer budget-finder mode: prioritize Estimasi Harga (index 2) over tahun, km, and fitur
-        # and clamp out-of-distribution fitur z-scores so budget remains the primary driver.
+        # Buyer budget & mileage finder mode:
+        # Primary drivers: Estimasi Harga (index 2) & Jarak Tempuh KM (index 1).
+        # Because raw K-Means centroids for Keluarga Muda (~148 Jt) and Ekonomis (~146 Jt)
+        # overlap on price, anchor the 3 buyer price tiers (Premium=255 Jt, Keluarga Muda=165 Jt,
+        # Ekonomis=105 Jt) while preserving real cluster tahun/km/fitur centroids so all 3
+        # segments are cleanly reachable and balanced when adjusting price or mileage.
         z_eff = z_val.copy()
         z_eff[3] = float(np.clip(z_eff[3], -2.5, 3.0))
-        sqrt_w = np.sqrt(np.array([0.8, 0.7, 5.5, 0.35], dtype=float))
-        km_dists = np.linalg.norm((CENTERS - z_eff) * sqrt_w, axis=1)
-        kmed_dists = np.linalg.norm((MEDOID_CENTERS_Z - z_eff) * sqrt_w, axis=1)
+        price_anchors_z = (np.array([255_000_000.0, 165_000_000.0, 105_000_000.0]) - MEAN[2]) / SCALE[2]
+        centers_eff = CENTERS.copy()
+        medoids_eff = MEDOID_CENTERS_Z.copy()
+        centers_eff[:, 2] = price_anchors_z
+        medoids_eff[:, 2] = price_anchors_z
+        sqrt_w = np.sqrt(np.array([0.5, 2.5, 4.5, 0.25], dtype=float))
+        km_dists = np.linalg.norm((centers_eff - z_eff) * sqrt_w, axis=1)
+        kmed_dists = np.linalg.norm((medoids_eff - z_eff) * sqrt_w, axis=1)
     else:
         km_dists = np.linalg.norm(CENTERS - z_val, axis=1)
         kmed_dists = np.linalg.norm(MEDOID_CENTERS_Z - z_val, axis=1)

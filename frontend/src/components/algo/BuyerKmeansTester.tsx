@@ -50,8 +50,8 @@ export function BuyerKmeansTester({
   subtitle = "Atur kisaran harga, tahun pembuatan, jarak tempuh, dan kelengkapan fitur untuk menemukan kategori mobil yang paling pas untuk kebutuhan Anda.",
 }: BuyerKmeansTesterProps) {
   const [harga, setHarga] = useState<number>(180000000);
-  const [tahun, setTahun] = useState<number>(2020);
-  const [km, setKm] = useState<number>(40);
+  const [tahun, setTahun] = useState<number>(2018);
+  const [km, setKm] = useState<number>(60);
   const [fiturCount, setFiturCount] = useState<number>(1);
 
   const [result, setResult] = useState<PredictionResponse | null>(null);
@@ -86,8 +86,8 @@ export function BuyerKmeansTester({
 
   const handleReset = () => {
     setHarga(180000000);
-    setTahun(2020);
-    setKm(40);
+    setTahun(2018);
+    setKm(60);
     setFiturCount(1);
   };
 
@@ -153,13 +153,13 @@ export function BuyerKmeansTester({
       </div>
 
       {/* Interactive Controls & Live Result Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-5 mt-5">
         
-        {/* Left: 4 Input Sliders */}
-        <div className="lg:col-span-7 space-y-4">
+        {/* Left: 4 Input Sliders (balanced full-height stack) */}
+        <div className="lg:col-span-7 flex flex-col justify-between gap-4 h-full">
           
-          {/* 1. Harga OTR */}
-          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm">
+          {/* 1. Harga OTR (Prioritas Utama) */}
+          <div className="flex-1 flex flex-col justify-center rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm">
             <div className="flex justify-between items-center mb-2 gap-2">
               <span className="flex flex-wrap items-center gap-2 text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100">
                 <DollarSign className="w-4 h-4 text-blue-600 dark:text-blue-400" />
@@ -189,66 +189,69 @@ export function BuyerKmeansTester({
             </div>
           </div>
 
-          {/* 2. Tahun Pembuatan */}
-          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm">
-            <div className="flex justify-between items-center mb-2">
-              <span className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100">
-                <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Tahun Pembuatan</span>
+          {/* 2. Jarak Tempuh KM (Prioritas Utama) */}
+          <div className="flex-1 flex flex-col justify-center rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm">
+            <div className="flex justify-between items-center mb-2 gap-2">
+              <span className="flex flex-wrap items-center gap-2 text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100">
+                <Gauge className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                <span>Jarak Tempuh (KM)</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                  Prioritas Utama
+                </span>
               </span>
-              <span className="font-mono text-emerald-700 dark:text-emerald-400 font-black text-base sm:text-lg">
-                Tahun {tahun}
+              <span className="font-mono text-amber-700 dark:text-amber-400 font-black text-base sm:text-lg">
+                {km} rb km
               </span>
             </div>
             <input
               type="range"
-              min={2012}
-              max={2024}
-              step={1}
-              value={tahun}
-              onChange={(e) => setTahun(Number(e.target.value))}
-              aria-label="Tahun Pembuatan"
-              className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-600"
+              min={5}
+              max={180}
+              step={5}
+              value={km}
+              onChange={(e) => setKm(Number(e.target.value))}
+              aria-label="Jarak Tempuh Odometer"
+              className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
             />
             <div className="flex justify-between text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-300 mt-2">
-              <span className="font-extrabold text-slate-900 dark:text-white">2012</span>
-              <span className="font-medium text-slate-500 dark:text-slate-400">2018</span>
-              <span className="font-extrabold text-slate-900 dark:text-white">2024</span>
+              <span className="font-extrabold text-slate-900 dark:text-white">5 rb km</span>
+              <span className="font-medium text-slate-500 dark:text-slate-400">90 rb km</span>
+              <span className="font-extrabold text-slate-900 dark:text-white">180 rb km</span>
             </div>
           </div>
 
-          {/* 3 & 4: Jarak Tempuh & Fitur */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Odometer */}
-            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm">
+          {/* 3 & 4: Tahun Pembuatan & Kelengkapan Fitur */}
+          <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Tahun Pembuatan */}
+            <div className="flex flex-col justify-center rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm">
               <div className="flex justify-between items-center mb-2">
                 <span className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100">
-                  <Gauge className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  <span>Jarak Tempuh</span>
+                  <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Tahun</span>
                 </span>
-                <span className="font-mono text-amber-700 dark:text-amber-400 font-black text-sm sm:text-base">
-                  {km} rb km
+                <span className="font-mono text-emerald-700 dark:text-emerald-400 font-black text-sm sm:text-base">
+                  Tahun {tahun}
                 </span>
               </div>
               <input
                 type="range"
-                min={5}
-                max={180}
-                step={5}
-                value={km}
-                onChange={(e) => setKm(Number(e.target.value))}
-                aria-label="Jarak Tempuh Odometer"
-                className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-600"
+                min={2012}
+                max={2024}
+                step={1}
+                value={tahun}
+                onChange={(e) => setTahun(Number(e.target.value))}
+                aria-label="Tahun Pembuatan"
+                className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-600"
               />
               <div className="flex justify-between text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-300 mt-2">
-                <span className="font-extrabold text-slate-900 dark:text-white">5 rb km</span>
-                <span className="font-medium text-slate-500 dark:text-slate-400">90 rb km</span>
-                <span className="font-extrabold text-slate-900 dark:text-white">180 rb km</span>
+                <span className="font-extrabold text-slate-900 dark:text-white">2012</span>
+                <span className="font-medium text-slate-500 dark:text-slate-400">2018</span>
+                <span className="font-extrabold text-slate-900 dark:text-white">2024</span>
               </div>
             </div>
 
             {/* Kelengkapan Fitur */}
-            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm">
+            <div className="flex flex-col justify-center rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm">
               <div className="flex justify-between items-center mb-2">
                 <span className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100">
                   <Sliders className="w-4 h-4 text-purple-600 dark:text-purple-400" />
@@ -322,7 +325,7 @@ export function BuyerKmeansTester({
                     <span>Rekomendasi Showroom CekGarasi:</span>
                   </div>
                   <p className="text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                    Berdasarkan perbandingan ratusan stok unit dengan prioritas utama pada budget <strong className="font-black text-slate-900 dark:text-white">Rp {(harga/1000000).toLocaleString('id-ID')} Jt</strong>, tahun <strong className="font-black text-slate-900 dark:text-white">{tahun}</strong>, dan jarak tempuh <strong className="font-black text-slate-900 dark:text-white">{km} rb km</strong>, kelas paling sesuai adalah <strong className="font-black text-blue-600 dark:text-blue-400">{currentCluster.nama_pendek?.replace(/komuter/gi, 'Praktis')}</strong>.
+                    Berdasarkan perbandingan ratusan stok unit dengan prioritas utama pada budget <strong className="font-black text-slate-900 dark:text-white">Rp {(harga/1000000).toLocaleString('id-ID')} Jt</strong> dan jarak tempuh <strong className="font-black text-slate-900 dark:text-white">{km} rb km</strong> (tahun <strong className="font-black text-slate-900 dark:text-white">{tahun}</strong>), kelas paling sesuai adalah <strong className="font-black text-blue-600 dark:text-blue-400">{currentCluster.nama_pendek?.replace(/komuter/gi, 'Praktis')}</strong>.
                   </p>
                   {result?.kmedoids_produksi?.medoid_acuan && (
                     <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/70 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-1.5">
