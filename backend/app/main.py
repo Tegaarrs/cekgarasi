@@ -17,7 +17,7 @@ init_database()
 
 app = FastAPI(
     title="CekGarasi API",
-    description="Platform Pasar Mobil Bekas Khusus Pembeli dengan Segmentasi Pasar K-Means Nyata",
+    description="Platform Mobil Bekas Khusus Pembeli dengan Segmentasi Pasar K-Means Nyata",
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc"
