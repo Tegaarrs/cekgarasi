@@ -1,28 +1,34 @@
 import { RotateCcw, AlertCircle, ArrowRight, Sparkles } from 'lucide-react';
 import { content } from '@/content/id';
 
+export interface DiagnosisSaran {
+  label: string;
+  param?: string;
+  value?: string | number;
+  params?: Record<string, string | number>;
+  jumlah?: number;
+}
+
 export interface DiagnosisData {
   model_total?: number;
   model_tahun_ok?: number;
   model_harga_ok?: number;
   harga_termurah_model?: number;
-  saran?: Array<{
-    label: string;
-    param: string;
-    value: string | number;
-  }>;
+  saran?: DiagnosisSaran[];
 }
 
 interface CariKosongProps {
   keyword?: string;
   diagnosis?: DiagnosisData;
-  onApplySaran: (param: string, value: string | number) => void;
+  hasSimilarCars?: boolean;
+  onApplySaran: (saran: DiagnosisSaran) => void;
   onReset: () => void;
 }
 
 export function CariKosong({
   keyword,
   diagnosis,
+  hasSimilarCars = false,
   onApplySaran,
   onReset,
 }: CariKosongProps) {
@@ -40,7 +46,9 @@ export function CariKosong({
 
       <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mb-6 leading-relaxed">
         {keyword
-          ? `Kami mencari dengan kata kunci "${keyword}", tetapi belum ada unit yang cocok dengan kombinasi filter saat ini.`
+          ? `Kami mencari dengan kata kunci "${keyword}", tetapi belum ada unit yang persis cocok dengan kombinasi filter saat ini.`
+          : hasSimilarCars
+          ? 'Belum ada unit yang persis memenuhi semua batasan filter tersebut. Di bawah ini kami tampilkan pilihan mobil serupa yang paling mendekati budget dan kriteria Anda.'
           : 'Coba longgarkan rentang harga atau pilih tahun yang lebih fleksibel.'}
       </p>
 
@@ -85,10 +93,14 @@ export function CariKosong({
                 {diagnosis.saran.map((s, idx) => (
                   <button
                     key={idx}
-                    onClick={() => onApplySaran(s.param, s.value)}
+                    type="button"
+                    onClick={() => onApplySaran(s)}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-slate-700 text-xs font-semibold shadow-2xs active:scale-95 transition-all cursor-pointer"
                   >
-                    <span>{s.label}</span>
+                    <span>
+                      {s.label}
+                      {typeof s.jumlah === 'number' ? ` (${s.jumlah} unit)` : ''}
+                    </span>
                     <ArrowRight className="w-3 h-3 text-blue-500" />
                   </button>
                 ))}

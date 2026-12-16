@@ -181,3 +181,15 @@ def test_buyer_budget_finder_prioritizes_price():
         seen_clusters.add(r.json()["produksi"]["klaster"])
     assert seen_clusters == {0, 1, 2}
 
+
+def test_catalog_empty_filter_returns_closest_similar_cars():
+    """Strict criteria with 0 exact matches (e.g., Rp 70 Jt + 2024 + low KM) must still return closest similar cars."""
+    res = client.get("/api/cari?harga_max=70000000&tahun_min=2024&km_max=20&segmen=ekonomis")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["total"] == 0
+    assert len(body["items"]) == 0
+    assert len(body["rekomendasi_alternatif"]) == 9
+    assert body["diagnosis"] is not None
+    assert len(body["diagnosis"]["saran"]) >= 1
+

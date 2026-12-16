@@ -594,25 +594,90 @@ def search_cars(
     matched_seg_info = segments.get(matched_seg_id) if matched_seg_id is not None else None
     matched_seg_stats = stats.get(matched_seg_id, {}) if matched_seg_id is not None else {}
 
-    # Recommendations fallback if results < 10
+    # Recommendations fallback if results < 10 (including total_exact == 0)
+    # Ranks active cars by weighted similarity prioritizing Harga & Jarak Tempuh KM,
+    # then Tahun, Fitur, and requested segmen/merek/transmisi.
     rekomendasi_list = []
-    if total_exact < 10 and matched_seg_id is not None:
-        exact_ids = [c.id for c in cars_page]
-        seg_cars = db.query(models.Car).join(models.CarModel).join(models.Brand).filter(
-            models.Car.klaster == matched_seg_id,
-            models.Car.status == "tayang"
-        ).all()
+    if total_exact < 10:
+        exact_ids = {c.id for c in cars_page}
+        candidate_cars = (
+            db.query(models.Car)
+            .join(models.CarModel)
+            .join(models.Brand)
+            .filter(models.Car.status == "tayang")
+            .all()
+        )
 
-        df_seg = pd.DataFrame([{
-            "id": c.id,
-            "tahun": c.tahun,
-            "harga_rp": float(c.harga_rp),
-            "car_obj": c
-        } for c in seg_cars])
+        target_harga = mid_hg
+        if target_harga is None and harga_max is not None:
+            target_harga = float(harga_max)
+        elif target_harga is None and harga_min is not None:
+            target_harga = float(harga_min)
 
-        rec_df = ml_service.rekomendasi(df_seg, mid_th, mid_hg, exclude_ids=exact_ids, n=10)
-        for _, r in rec_df.iterrows():
-            c_obj = r["car_obj"]
+        target_tahun = mid_th
+        if target_tahun is None and tahun_min is not None:
+            target_tahun = float(tahun_min)
+        elif target_tahun is None and tahun_max is not None:
+            target_tahun = float(tahun_max)
+
+        target_km = float(km_max) if km_max is not None else None
+        target_fitur = float(fitur_min) if fitur_min is not None else None
+
+        req_seg_ids = set()
+        if segmen is not None:
+            for s_tok in str(segmen).split(","):
+                s_tok = s_tok.strip().lower()
+                if s_tok.isdigit():
+                    req_seg_ids.add(int(s_tok))
+                elif s_tok in SLUG_TO_SEGMEN_ID:
+                    req_seg_ids.add(SLUG_TO_SEGMEN_ID[s_tok])
+        if klaster is not None:
+            req_seg_ids.add(klaster)
+        if not req_seg_ids and matched_seg_id is not None:
+            req_seg_ids.add(matched_seg_id)
+
+        eff_merek = (merek or merk or "").strip().lower()
+        eff_trans = (transmisi or "").strip().lower()
+        eff_q = (q or "").strip().lower()
+
+        scored = []
+        for c in candidate_cars:
+            if c.id in exact_ids:
+                continue
+            dist = 0.0
+            if target_harga is not None:
+                # Primary weight: Price (penalize slightly less when car is cheaper than budget)
+                diff_h = (float(c.harga_rp) - target_harga) / float(ml_service.SCALE[2])
+                dist += 4.5 * (diff_h * diff_h)
+            if target_km is not None:
+                # Primary weight: Mileage KM
+                diff_km = (float(c.jarak_tempuh_ribu_km) - target_km) / float(ml_service.SCALE[1])
+                dist += 2.5 * (diff_km * diff_km)
+            if target_tahun is not None:
+                diff_th = (float(c.tahun) - target_tahun) / float(ml_service.SCALE[0])
+                dist += 1.0 * (diff_th * diff_th)
+            if target_fitur is not None and float(c.total_fitur) < target_fitur:
+                diff_ft = (target_fitur - float(c.total_fitur)) / float(ml_service.SCALE[3])
+                dist += 0.35 * (diff_ft * diff_ft)
+
+            if req_seg_ids and c.klaster not in req_seg_ids:
+                dist += 0.6
+            if eff_merek:
+                b_name = (c.car_model.brand.nama if c.car_model and c.car_model.brand else "").lower()
+                if eff_merek not in b_name:
+                    dist += 1.2
+            if eff_trans and (c.transmisi or "").lower() not in eff_trans:
+                dist += 0.4
+            if eff_q:
+                haystack = f"{c.nama_mobil} {c.car_model.nama if c.car_model else ''} {c.car_model.brand.nama if c.car_model and c.car_model.brand else ''}".lower()
+                if eff_q not in haystack:
+                    dist += 1.5
+
+            scored.append((dist, abs(float(c.harga_rp) - (target_harga or float(ml_service.MEAN[2]))), c))
+
+        scored.sort(key=lambda item: (item[0], item[1], item[2].id))
+        rec_limit = 9 if total_exact == 0 else 6
+        for _, _, c_obj in scored[:rec_limit]:
             rekomendasi_list.append(_format_car_list_item(c_obj, segments))
 
     formatted_items = [_format_car_list_item(c, segments) for c in cars_page]
@@ -694,6 +759,23 @@ def search_cars(
                     "jumlah": c_no_hg
                 })
 
+        # 2b. Relax km_max
+        if km_max is not None:
+            c_no_km = _build_cari_query(
+                db=db, q=q, merek=merek, merk=merk, model=model, tipe_bodi=tipe_bodi,
+                tahun_min=tahun_min, tahun_max=tahun_max,
+                harga_min=harga_min, harga_max=harga_max, km_max=None, fitur_min=fitur_min,
+                transmisi=transmisi, lokasi=lokasi, jenis_plat=jenis_plat, segmen=segmen, klaster=klaster
+            ).count()
+            if c_no_km > 0:
+                p = {"model": model, "tahun_min": tahun_min, "tahun_max": tahun_max, "harga_min": harga_min, "harga_max": harga_max, "transmisi": transmisi, "lokasi": lokasi, "segmen": segmen}
+                p = {k: v for k, v in p.items() if v is not None}
+                saran_list.append({
+                    "label": "Hapus batasan jarak tempuh (KM)",
+                    "params": p,
+                    "jumlah": c_no_km
+                })
+
         # 3. Relax model
         if model_name:
             c_no_model = _build_cari_query(
@@ -747,6 +829,25 @@ def search_cars(
 
         # Sort saran by jumlah descending
         saran_list.sort(key=lambda x: x["jumlah"], reverse=True)
+
+        # Fallback relaxation when multiple strict filters conflict simultaneously
+        if not saran_list and segmen:
+            c_seg_only = _build_cari_query(db=db, segmen=segmen).count()
+            if c_seg_only > 0:
+                saran_list.append({
+                    "label": "Lihat semua unit di segmen pilihan",
+                    "params": {"segmen": segmen},
+                    "jumlah": c_seg_only,
+                })
+        if not saran_list and harga_max is not None:
+            relaxed_budget = max(int(harga_max * 1.6), 120_000_000)
+            c_relaxed_h = _build_cari_query(db=db, harga_max=relaxed_budget).count()
+            if c_relaxed_h > 0:
+                saran_list.append({
+                    "label": f"Longgarkan budget ke Rp {round(relaxed_budget / 1_000_000)} Jt",
+                    "params": {"harga_max": relaxed_budget},
+                    "jumlah": c_relaxed_h,
+                })
 
         # If model_total is available, ensure "Lihat semua {model} ({n} unit)" is available
         if model_name and (model_total or 0) > 0:

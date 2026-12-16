@@ -569,6 +569,8 @@ export function BerandaPage() {
               if (applied.segmen) params.set('segmen', applied.segmen);
               if (applied.hargaMax) params.set('harga_max', String(applied.hargaMax));
               if (applied.tahunMin) params.set('tahun_min', String(applied.tahunMin));
+              if (applied.kmMax) params.set('km_max', String(applied.kmMax));
+              if (applied.fiturMin && applied.fiturMin > 0) params.set('fitur_min', String(applied.fiturMin));
               navigate(`/cari?${params.toString()}`);
             }}
           />

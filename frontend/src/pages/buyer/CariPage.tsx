@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Stagger, StaggerItem } from '@/components/motion/Stagger';
 import { CarCard, CarCardData } from '@/components/common/CarCard';
 import { FilterSheet, FilterState } from '@/components/common/FilterSheet';
-import { CariKosong, DiagnosisData } from '@/components/common/CariKosong';
+import { CariKosong, DiagnosisData, DiagnosisSaran } from '@/components/common/CariKosong';
 import { GuestLoginSheet } from '@/components/common/GuestLoginSheet';
 import { CarListSkeleton } from '@/components/common/Skeletons';
 import { apiFetch } from '@/services/api';
@@ -63,6 +63,8 @@ export function CariPage() {
   const hargaMax = searchParams.get('harga_max') || '';
   const tahunMin = searchParams.get('tahun_min') || '';
   const tahunMax = searchParams.get('tahun_max') || '';
+  const kmMax = searchParams.get('km_max') || '';
+  const fiturMin = searchParams.get('fitur_min') || '';
   const transmisi = searchParams.get('transmisi') || '';
   const model = searchParams.get('model') || '';
   const urut = searchParams.get('urut') || 'sesuai';
@@ -138,6 +140,8 @@ export function CariPage() {
     if (hargaMax) params.set('harga_max', hargaMax);
     if (tahunMin) params.set('tahun_min', tahunMin);
     if (tahunMax) params.set('tahun_max', tahunMax);
+    if (kmMax) params.set('km_max', kmMax);
+    if (fiturMin) params.set('fitur_min', fiturMin);
     if (transmisi && transmisi !== 'Semua') params.set('transmisi', transmisi);
     if (model) params.set('model', model);
     if (urut) params.set('urut', urut);
@@ -157,7 +161,7 @@ export function CariPage() {
       .finally(() => {
         setLoading(false);
       });
-  }, [q, merk, segmen, lokasi, hargaMin, hargaMax, tahunMin, tahunMax, transmisi, model, urut, halaman]);
+  }, [q, merk, segmen, lokasi, hargaMin, hargaMax, tahunMin, tahunMax, kmMax, fiturMin, transmisi, model, urut, halaman]);
 
   useEffect(() => {
     fetchCars();
@@ -171,10 +175,12 @@ export function CariPage() {
     if (lokasi && lokasi !== 'Semua') count++;
     if (hargaMin || hargaMax) count++;
     if (tahunMin || tahunMax) count++;
+    if (kmMax) count++;
+    if (fiturMin) count++;
     if (transmisi && transmisi !== 'Semua') count++;
     if (model) count++;
     return count;
-  }, [merk, segmen, lokasi, hargaMin, hargaMax, tahunMin, tahunMax, transmisi, model]);
+  }, [merk, segmen, lokasi, hargaMin, hargaMax, tahunMin, tahunMax, kmMax, fiturMin, transmisi, model]);
 
   // Toggle Favorite Handler
   const handleFavoriteToggle = async (carId: number) => {
@@ -250,11 +256,25 @@ export function CariPage() {
   };
 
   // Apply suggestion chip from CariKosong
-  const handleApplySaran = (param: string, value: string | number) => {
-    const newParams = new URLSearchParams(searchParams);
-    newParams.set(param, String(value));
-    newParams.set('halaman', '1');
-    setSearchParams(newParams);
+  const handleApplySaran = (saran: DiagnosisSaran) => {
+    if (saran.params) {
+      const newParams = new URLSearchParams();
+      if (q) newParams.set('q', q);
+      Object.entries(saran.params).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && String(v).trim() !== '') {
+          newParams.set(k, String(v));
+        }
+      });
+      newParams.set('halaman', '1');
+      setSearchParams(newParams);
+      return;
+    }
+    if (saran.param && saran.value !== undefined) {
+      const newParams = new URLSearchParams(searchParams);
+      newParams.set(saran.param, String(saran.value));
+      newParams.set('halaman', '1');
+      setSearchParams(newParams);
+    }
   };
 
   // Pagination Change
@@ -539,6 +559,9 @@ export function CariPage() {
                   if (applied.segmen) newParams.set('segmen', applied.segmen);
                   if (applied.hargaMax) newParams.set('harga_max', String(applied.hargaMax));
                   if (applied.tahunMin) newParams.set('tahun_min', String(applied.tahunMin));
+                  if (applied.kmMax) newParams.set('km_max', String(applied.kmMax));
+                  if (applied.fiturMin && applied.fiturMin > 0) newParams.set('fitur_min', String(applied.fiturMin));
+                  else newParams.delete('fitur_min');
                   newParams.set('halaman', '1');
                   setSearchParams(newParams);
                   setShowKmeansTester(false);
@@ -547,7 +570,7 @@ export function CariPage() {
             )}
 
             {/* Desktop Active Filter Chips */}
-            {(merk || segmen || hargaMin || hargaMax || tahunMin || tahunMax || transmisi) && (
+            {(merk || segmen || hargaMin || hargaMax || tahunMin || tahunMax || kmMax || fiturMin || transmisi) && (
               <div className="flex flex-wrap items-center gap-2 py-1">
                 <span className="text-xs text-slate-400 font-medium">Filter Aktif:</span>
                 {merk && (
@@ -597,6 +620,23 @@ export function CariPage() {
                       }}
                       className="hover:text-emerald-950 dark:hover:text-white p-0.5 cursor-pointer"
                       aria-label="Hapus filter transmisi"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                )}
+                {kmMax && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-xs font-semibold border border-amber-200 dark:border-amber-800">
+                    <span>Jarak Tempuh: &le; {kmMax} rb km</span>
+                    <button
+                      onClick={() => {
+                        const newParams = new URLSearchParams(searchParams);
+                        newParams.delete('km_max');
+                        newParams.set('halaman', '1');
+                        setSearchParams(newParams);
+                      }}
+                      className="hover:text-amber-950 dark:hover:text-white p-0.5 cursor-pointer"
+                      aria-label="Hapus filter jarak tempuh"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -680,14 +720,47 @@ export function CariPage() {
               </div>
             )}
 
-            {/* Desktop Empty State */}
+            {/* Desktop Empty State + Closest Similar Cars Fallback */}
             {!loading && !fetchError && data && data.total === 0 && (
-              <CariKosong
-                keyword={q}
-                diagnosis={data.diagnosis}
-                onApplySaran={handleApplySaran}
-                onReset={handleResetAll}
-              />
+              <div className="space-y-8">
+                <CariKosong
+                  keyword={q}
+                  diagnosis={data.diagnosis}
+                  hasSimilarCars={Boolean(data.rekomendasi_alternatif && data.rekomendasi_alternatif.length > 0)}
+                  onApplySaran={handleApplySaran}
+                  onReset={handleResetAll}
+                />
+
+                {data.rekomendasi_alternatif && data.rekomendasi_alternatif.length > 0 && (
+                  <div className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-4">
+                    <div className="rounded-2xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                          <span>Mobil Serupa yang Mendekati Kriteria Anda</span>
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
+                          Diurutkan berdasarkan kemiripan terdekat pada estimasi harga, jarak tempuh (KM), dan tahun pilihan Anda.
+                        </p>
+                      </div>
+                      <span className="self-start sm:self-auto px-3 py-1 rounded-full bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 text-xs font-bold text-blue-700 dark:text-blue-300 whitespace-nowrap">
+                        {data.rekomendasi_alternatif.length} Rekomendasi Terdekat
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {data.rekomendasi_alternatif.map((car) => (
+                        <CarCard
+                          key={`empty-alt-${car.id}`}
+                          car={car}
+                          isFavorite={favoriteIds.includes(car.id)}
+                          onFavoriteClick={handleFavoriteToggle}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Desktop Results Grid with Staggered Cascading Animation */}
