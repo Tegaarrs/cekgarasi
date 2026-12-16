@@ -7,6 +7,17 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, event, inspect, text as sa_text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
+try:
+    import numpy as _np
+    from psycopg2.extensions import AsIs as _PgAsIs, register_adapter as _pg_register_adapter
+
+    _pg_register_adapter(_np.float64, lambda v: _PgAsIs(float(v)))
+    _pg_register_adapter(_np.float32, lambda v: _PgAsIs(float(v)))
+    _pg_register_adapter(_np.int64, lambda v: _PgAsIs(int(v)))
+    _pg_register_adapter(_np.int32, lambda v: _PgAsIs(int(v)))
+except Exception:
+    pass
+
 load_dotenv()
 
 logger = logging.getLogger("cekgarasi.db")

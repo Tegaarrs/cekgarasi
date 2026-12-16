@@ -571,9 +571,11 @@ def search_cars(
         query = query.order_by(models.Car.jarak_tempuh_ribu_km.asc(), models.Car.id.asc())
     elif effective_sort == "sesuai":
         if mid_th is not None or mid_hg is not None:
-            # Ascending squared z-distance to year and price midpoint
-            th_diff = ((models.Car.tahun - mid_th) / ml_service.SCALE[0]) if mid_th is not None else 0
-            hg_diff = ((models.Car.harga_rp - mid_hg) / ml_service.SCALE[2]) if mid_hg is not None else 0
+            # Ascending squared z-distance to year and price midpoint (cast to Python float for psycopg2/Postgres)
+            scale_th = float(ml_service.SCALE[0])
+            scale_hg = float(ml_service.SCALE[2])
+            th_diff = ((models.Car.tahun - float(mid_th)) / scale_th) if mid_th is not None else 0.0
+            hg_diff = ((models.Car.harga_rp - float(mid_hg)) / scale_hg) if mid_hg is not None else 0.0
             z_dist_sq = (th_diff * th_diff) + (hg_diff * hg_diff)
             query = query.order_by(z_dist_sq.asc(), models.Car.tahun.desc(), models.Car.id.asc())
         else:
